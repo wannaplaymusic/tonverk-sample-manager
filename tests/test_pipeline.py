@@ -29,8 +29,13 @@ from tonverk_manager.config import (
 )
 from tonverk_manager.exporters.tonverk import TonverkExporter
 from tonverk_manager.packer import DrumKitPacker
+from tonverk_manager.cli import main as cli_main
 from tonverk_manager.scanner import SampleScanner
-from tonverk_manager.validator import validate_eldrum_directory
+from tonverk_manager.validator import (
+    clean_sd_ghost_files,
+    scan_sd_ghost_files,
+    validate_eldrum_directory,
+)
 
 
 def _write_pcm_wav(path: Path, samples: list[int], sr: int = 48000) -> None:
@@ -238,6 +243,94 @@ class TestEndToEndPipeline(unittest.TestCase):
             val = validate_eldrum_directory(out_dir)
             self.assertTrue(val.is_healthy)
             self.assertEqual(len(val.broken_links), 0)
+
+
+class TestFullCardGhostCleaner(unittest.TestCase):
+    def _build_fake_sd(self, sd_root: Path) -> None:
+        # Legitimate Tonverk files & folders (must NEVER be removed)
+        (sd_root / ".system").mkdir(parents=True)
+        (sd_root / ".system" / "active_project").write_text("MyTrack\n", encoding="utf-8")
+        (sd_root / "Tonverk-OS-1.5.0.swu").write_bytes(b"firmware")
+        (sd_root / "User" / "Drum Sets").mkdir(parents=True)
+        (sd_root / "User" / "Drum Sets" / "Kit.eldrum").write_text("version = 0\n", encoding="utf-8")
+        (sd_root / "Elektron" / "Tonverk Factory Library").mkdir(parents=True)
+        (sd_root / "Elektron" / "Tonverk Factory Library" / "Saw.wav").write_bytes(b"RIFF")
+        (sd_root / "Samples" / "Synths").mkdir(parents=True)
+        (sd_root / "Samples" / "Synths" / "Pad.wav").write_bytes(b"RIFF")
+
+        # Root-level macOS volume metadata folders (must be skipped untouched)
+        (sd_root / ".Spotlight-V100").mkdir()
+        (sd_root / ".Spotlight-V100" / "._meta").write_bytes(b"meta")
+        (sd_root / ".Trashes").mkdir()
+        (sd_root / ".Trashes" / ".DS_Store").write_bytes(b"trash")
+
+        # Ghost files across root, Elektron, User, Samples, and __MACOSX
+        (sd_root / "._Tonverk-OS-1.5.0.swu").write_bytes(b"\x00" * 4096)
+        (sd_root / "Elektron" / ".DS_Store").write_bytes(b"ds")
+        (sd_root / "Elektron" / "Tonverk Factory Library" / "._Saw.wav").write_bytes(b"\x00" * 4096)
+        (sd_root / "Samples" / "Synths" / "._Pad.wav").write_bytes(b"\x00" * 4096)
+        (sd_root / "Samples" / "Synths" / ".DS_Store").write_bytes(b"ds")
+        (sd_root / "Samples" / "__MACOSX").mkdir()
+        (sd_root / "Samples" / "__MACOSX" / "._Pad.wav").write_bytes(b"\x00" * 4096)
+
+    def test_scan_dry_run_and_full_clean_preserves_tonverk_system(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sd = Path(tmp) / "TONVERK"
+            self._build_fake_sd(sd)
+
+            # Dry-run must detect everything and delete nothing
+            dry = clean_sd_ghost_files(sd, dry_run=True)
+            self.assertEqual(len(dry.before.appledouble_files), 3)
+            self.assertEqual(len(dry.before.ds_store_files), 2)
+            self.assertEqual(len(dry.before.macosx_dirs), 1)
+            self.assertFalse(dry.verified_clean)
+            self.assertTrue((sd / "._Tonverk-OS-1.5.0.swu").exists())
+            self.assertTrue((sd / "Samples" / "__MACOSX").is_dir())
+
+            # Full clean must remove all ghosts and verify 0 remaining
+            res = clean_sd_ghost_files(sd, dry_run=False, verify=True)
+            self.assertTrue(res.verified_clean)
+            self.assertEqual(res.removed_appledouble, 3)
+            self.assertEqual(res.removed_ds_store, 2)
+            self.assertEqual(res.removed_macosx_dirs, 1)
+            self.assertEqual(res.errors, [])
+
+            # Re-scan confirms clean
+            after = scan_sd_ghost_files(sd)
+            self.assertTrue(after.is_clean)
+
+            # Tonverk system files, normal audio/firmware, and root macOS metadata dirs remain intact
+            self.assertTrue((sd / ".system" / "active_project").is_file())
+            self.assertTrue((sd / "Tonverk-OS-1.5.0.swu").is_file())
+            self.assertTrue((sd / "User" / "Drum Sets" / "Kit.eldrum").is_file())
+            self.assertTrue((sd / "Elektron" / "Tonverk Factory Library" / "Saw.wav").is_file())
+            self.assertTrue((sd / "Samples" / "Synths" / "Pad.wav").is_file())
+            self.assertTrue((sd / ".Spotlight-V100" / "._meta").is_file())
+            self.assertTrue((sd / ".Trashes" / ".DS_Store").is_file())
+
+    def test_cli_clean_sd_root_dry_run_and_keep_ds_store(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sd = Path(tmp) / "TONVERK"
+            self._build_fake_sd(sd)
+
+            # CLI --root --dry-run works even without config.toml
+            rc = cli_main(["clean-sd", "--root", str(sd), "--dry-run"])
+            self.assertEqual(rc, 0)
+            self.assertTrue((sd / "._Tonverk-OS-1.5.0.swu").exists())
+
+            # CLI --root --keep-ds-store cleans ._* & __MACOSX while preserving .DS_Store
+            rc = cli_main(["clean-sd", "--root", str(sd), "--keep-ds-store"])
+            self.assertEqual(rc, 0)
+            self.assertFalse((sd / "._Tonverk-OS-1.5.0.swu").exists())
+            self.assertFalse((sd / "Samples" / "__MACOSX").exists())
+            self.assertTrue((sd / "Elektron" / ".DS_Store").is_file())
+            self.assertTrue((sd / ".system" / "active_project").is_file())
+
+            # CLI --root cleans remaining .DS_Store too
+            rc = cli_main(["clean-sd", "--root", str(sd)])
+            self.assertEqual(rc, 0)
+            self.assertFalse((sd / "Elektron" / ".DS_Store").exists())
+            self.assertFalse((sd / "Samples" / "Synths" / ".DS_Store").exists())
 
 
 if __name__ == "__main__":

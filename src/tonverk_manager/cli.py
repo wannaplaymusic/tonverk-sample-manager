@@ -11,7 +11,12 @@ from .classifier import SampleClassifier
 from .config import AppConfig, load_config
 from .exporters import TonverkExporter
 from .models import PackingReport, SampleEntry
-from .onboarding import create_demo_sandbox, run_doctor, run_init
+from .onboarding import (
+    create_demo_sandbox,
+    detect_tonverk_sd_card,
+    run_doctor,
+    run_init,
+)
 from .packer import DrumKitPacker
 from .grainer import curate_grainer_library, plan_grainer_curation
 from .multisample import (
@@ -22,7 +27,12 @@ from .multisample import (
 )
 from .scanner import SampleScanner, save_catalog
 from .singles import curate_single_player_library
-from .validator import clean_appledouble_files, validate_eldrum_directory
+from .validator import (
+    clean_appledouble_files,
+    clean_sd_ghost_files,
+    eject_volume,
+    validate_eldrum_directory,
+)
 from .wavetables import (
     AuditReport,
     audit_wavetables,
@@ -348,11 +358,136 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return 0 if report.is_healthy else 2
 
 
+def _format_bytes(num_bytes: int) -> str:
+    value = float(num_bytes)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024.0 or unit == "TB":
+            return f"{value:.2f} {unit}" if unit != "B" else f"{int(value)} B"
+        value /= 1024.0
+    return f"{num_bytes} B"
+
+
+def _resolve_sd_root(config_path: Path, explicit_root: str | None) -> Path:
+    """Resolve the Tonverk SD card root directory for `clean-sd --all`."""
+    if explicit_root:
+        return Path(explicit_root).expanduser().resolve()
+
+    fallback_expected: Path | None = None
+    if config_path.is_file():
+        cfg = load_config(config_path)
+        candidates: list[Path] = []
+        if cfg.wavetables.user_root.name.lower() == "user":
+            candidates.append(cfg.wavetables.user_root.parent)
+        if cfg.multisample.user_root.name.lower() == "user":
+            candidates.append(cfg.multisample.user_root.parent)
+        if cfg.paths.source_root.parent != cfg.paths.source_root:
+            candidates.append(cfg.paths.source_root.parent)
+
+        for cand in candidates:
+            if fallback_expected is None:
+                fallback_expected = cand
+            if cand.is_dir() and ((cand / "User").is_dir() or (cand / "Elektron").is_dir()):
+                return cand
+        for cand in candidates:
+            if cand.is_dir():
+                return cand
+
+    detected = detect_tonverk_sd_card()
+    if detected is not None:
+        return detected
+
+    if fallback_expected is not None:
+        return fallback_expected
+    return Path("/Volumes/TONVERK")
+
+
 def _cmd_clean_sd(args: argparse.Namespace) -> int:
-    cfg = _apply_cli_overrides(load_config(args.config), args)
-    ok, msg = clean_appledouble_files(cfg.paths.output_dir)
-    print(msg)
-    return 0 if ok else 1
+    full_card = bool(args.all or args.root)
+    if full_card:
+        target = _resolve_sd_root(Path(args.config).expanduser().resolve(), args.root)
+        scope_label = "全卡清理 (Full SD Card)"
+    elif args.output:
+        target = Path(args.output).expanduser().resolve()
+        scope_label = "指定目錄 (Target Dir)"
+    else:
+        cfg = _apply_cli_overrides(load_config(args.config), args)
+        target = cfg.paths.output_dir
+        scope_label = "輸出目錄 (Drum Sets Dir)"
+
+    if not target.is_dir():
+        print(f"找不到目標目錄（SD 卡可能尚未掛載）：{target}", file=sys.stderr)
+        return 1
+
+    include_ds = not args.keep_ds_store
+    result = clean_sd_ghost_files(
+        target,
+        dry_run=args.dry_run,
+        include_ds_store=include_ds,
+        include_macosx_dirs=True,
+        verify=True,
+    )
+    before = result.before
+
+    print("=" * 72)
+    print(f"Tonverk SD 卡幽靈檔清理 — {scope_label}" + (" [Dry-Run]" if result.dry_run else ""))
+    print("=" * 72)
+    print(f"目標路徑        : {result.root}")
+    print(f"掃描範圍        : {before.scanned_dirs} 個資料夾、{before.scanned_files} 個檔案")
+    print(f"._* 幽靈檔      : {len(before.appledouble_files)} 個")
+    if include_ds:
+        print(f".DS_Store       : {len(before.ds_store_files)} 個")
+    print(f"__MACOSX 目錄   : {len(before.macosx_dirs)} 個")
+    print(
+        f"估計佔用空間    : 邏輯 {_format_bytes(before.logical_bytes)} / "
+        f"實際磁碟配置 {_format_bytes(before.allocated_bytes)}"
+    )
+
+    if before.by_top_folder:
+        print("-" * 72)
+        print("頂層分佈 (前 15 項):")
+        items = list(before.by_top_folder.items())
+        for folder, cnt in items[:15]:
+            print(f"  - {folder:<30}: {cnt:>6} 個")
+        if len(items) > 15:
+            print(f"  ... 以及其他 {len(items) - 15} 個目錄")
+
+    print("-" * 72)
+    if result.dry_run:
+        if before.is_clean:
+            print("✅ 檢查完成：無發現任何幽靈檔案。")
+        else:
+            print("[Dry-Run] 未刪除任何檔案。移除 --dry-run 以正式執行清理。")
+        return 0
+
+    print(
+        f"已清理          : ._*={result.removed_appledouble} 個"
+        + (f", .DS_Store={result.removed_ds_store} 個" if include_ds else "")
+        + (f", __MACOSX={result.removed_macosx_dirs} 個" if result.removed_macosx_dirs else "")
+    )
+    if result.verified_clean:
+        ds_status = ", .DS_Store=0" if include_ds else "（已依設定保留 .DS_Store）"
+        print(f"✅ 複驗結果      : 全區已歸零（剩餘 ._*=0, __MACOSX=0{ds_status}）")
+    else:
+        print(
+            f"⚠️  複驗結果     : 仍有殘留 "
+            f"(._*={result.remaining_appledouble}, .DS_Store={result.remaining_ds_store}, "
+            f"__MACOSX={result.remaining_macosx_dirs})"
+        )
+    if result.errors:
+        print(f"⚠️  錯誤數量     : {len(result.errors)} 筆（顯示前 10 筆）")
+        for p, err in result.errors[:10]:
+            print(f"  - {p}: {err}")
+
+    if args.eject:
+        if not result.verified_clean:
+            print("⚠️  因仍有殘留檔案，略過自動退出。", file=sys.stderr)
+            return 2
+        ejected, eject_msg = eject_volume(result.root)
+        print(f"{'✅ 安全退出' if ejected else '⚠️  退出狀態'}      : {eject_msg}")
+        if not ejected:
+            return 1
+
+    return 0 if result.verified_clean and not result.errors else 2
 
 
 def _print_wt_audit_report(report: AuditReport, *, show_files: bool = False) -> None:
@@ -826,10 +961,34 @@ def build_parser() -> argparse.ArgumentParser:
     # clean-sd
     p_clean = sub.add_parser(
         "clean-sd",
-        help="執行 macOS dot_clean 清理輸出目錄下的 ._* 幽靈檔",
+        help="檢查並清理 SD 卡上的 macOS 幽靈檔（._*、.DS_Store、__MACOSX），支援 --all 全卡清理與 --eject 安全退出",
     )
     p_clean.add_argument("-c", "--config", type=Path, default=_default_config_path())
-    p_clean.add_argument("--output", help="指定要清理的目錄")
+    p_clean.add_argument("--output", help="指定要清理的單一目錄（未指定 --all/--root 時生效）")
+    p_clean.add_argument(
+        "--all",
+        action="store_true",
+        help="清理整張 Tonverk SD 卡根目錄下的所有 ._*、.DS_Store 與 __MACOSX（保留 .system/）",
+    )
+    p_clean.add_argument(
+        "--root",
+        help="手動指定 SD 卡根目錄路徑（自動啟用全卡清理模式，例如 /Volumes/TONVERK）",
+    )
+    p_clean.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="僅掃描並回報幽靈檔清單與實際磁碟佔用空間，不刪除任何檔案",
+    )
+    p_clean.add_argument(
+        "--keep-ds-store",
+        action="store_true",
+        help="僅清理 ._*（保留 .DS_Store）",
+    )
+    p_clean.add_argument(
+        "--eject",
+        action="store_true",
+        help="清理並複驗歸零後，自動 sync 並安全退出 SD 卡（macOS diskutil eject）",
+    )
     p_clean.set_defaults(func=_cmd_clean_sd)
 
     # wt-audit
