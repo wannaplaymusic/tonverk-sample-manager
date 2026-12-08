@@ -16,7 +16,7 @@ Built out of real hardware friction (macOS `._*` ghost files, macOS NFD vs. Linu
 > **SD Card Safety & Warranty Disclaimer**
 > - **Always make a full offline backup of your Tonverk SD card** (especially `User/Projects/`) before running any write operation.
 > - **Always preview with `--dry-run` first.** Although this tool includes `Ref-Lock` project dependency scanning, automatic local cold backups (`./backups/`), and JSON rollback manifests, it is provided **"AS IS"** under the [MIT License](LICENSE) without warranty of any kind.
-> - **Non-Affiliation & Trademarks**: This is an independent community project and is **not affiliated with, endorsed by, or sponsored by** Elektron Music Machines MAV AB or any other hardware/software vendor mentioned for compatibility (Elektron, Tonverk, Wavefinder, Waveswarmer, Digitone, Syntakt, Arturia MiniFreak, Intellijel Shapeshifter, Xfer Serum, Roland, etc.). All trademarks belong to their respective owners. **This repository contains zero commercial audio samples.**
+> - **Non-Affiliation & Trademarks**: This is an independent community project and is **not affiliated with, endorsed by, or sponsored by** Elektron Music Machines MAV AB or any other hardware/software vendor mentioned for compatibility (Elektron, Tonverk, Wavefinder, Waveswarmer, Digitone, Syntakt, Arturia MiniFreak, Intellijel Shapeshifter, Xfer Serum, Roland, etc.). All trademarks belong to their respective owners. **This repository contains software code only—zero audio samples (commercial or personal) are included or distributed.**
 
 ---
 
@@ -134,8 +134,11 @@ python3 run.py multi-rollback --dry-run
 python3 run.py grainer-curate
 python3 run.py single-curate
 
-# Clean macOS ._* AppleDouble ghost files
-python3 run.py clean-sd
+# Clean macOS ._* / .DS_Store / __MACOSX ghost files (single dir or full SD card)
+python3 run.py clean-sd                   # Clean Drum Sets output dir
+python3 run.py clean-sd --all --dry-run   # Read-only full SD card ghost file audit
+python3 run.py clean-sd --all             # Clean entire SD card (preserves .system/) & verify 0 left
+python3 run.py clean-sd --all --eject     # Clean entire SD card, verify 0 left, and safely eject
 ```
 
 ### Optional Desktop GUI (Subtracks Drum Kit Workbench)

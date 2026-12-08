@@ -16,7 +16,7 @@
 > **SD 卡安全與法律免責聲明**
 > - **執行任何寫入前，請務必對整張 Tonverk SD 卡進行完整離線備份**（特別是 `User/Projects/`）。
 > - **所有異動操作一律先跑 `--dry-run` 預覽**。即使本工具內建 `Ref-Lock` 專案相依性掃描、自動本機冷備份（`./backups/`）與 JSON 回滾清單，本軟體仍依 [MIT License](LICENSE) 以 **「現狀（AS IS）」** 提供，作者不對任何資料遺失或硬體異常承擔責任。
-> - **非官方與商標聲明**：本專案為獨立開源社群工具，**與 Elektron Music Machines MAV AB 或文中提及之任何硬體／軟體廠商均無關聯、授權或背書**（包含 Elektron、Tonverk、Wavefinder、Waveswarmer、Digitone、Syntakt、Arturia MiniFreak、Intellijel Shapeshifter、Xfer Serum、Roland 等），所有商標歸原權利人所有。**本倉庫不包含亦不散佈任何商業音色樣本。**
+> - **非官方與商標聲明**：本專案為獨立開源社群工具，**與 Elektron Music Machines MAV AB 或文中提及之任何硬體／軟體廠商均無關聯、授權或背書**（包含 Elektron、Tonverk、Wavefinder、Waveswarmer、Digitone、Syntakt、Arturia MiniFreak、Intellijel Shapeshifter、Xfer Serum、Roland 等），所有商標歸原權利人所有。**本倉庫僅開源軟體程式碼，不包含亦不散佈任何音色樣本檔（無論商業或個人素材）。**
 
 ---
 
