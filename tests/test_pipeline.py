@@ -159,7 +159,7 @@ class TestPrecisionLoopDetector(unittest.TestCase):
 class TestEndToEndPipeline(unittest.TestCase):
     def test_pack_dedup_container_export_and_validate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "Uncler M"
+            root = Path(tmp) / "Samples"
             out_dir = Path(tmp) / "User" / "Drum Sets"
 
             # Create 9 unique kicks + 1 duplicate kick across Dub techno Kit 1 & 2
@@ -222,11 +222,11 @@ class TestEndToEndPipeline(unittest.TestCase):
             )
             self.assertEqual(len(results), 3)
 
-            # Verify valid TOML and ../../../Uncler M relative path (since grouped by genre!)
+            # Verify valid TOML and ../../../Samples relative path (since grouped by genre!)
             dub_kit = next(r for r in results if r.kit.name == "Dub Techno Kick-01")
             parsed = tomllib.loads(dub_kit.content)
             first_sample = parsed["key-zones"][0]["velocity-layers"][0]["sample-slots"][0]["sample"]
-            self.assertEqual(first_sample, "../../../Uncler M/Dub techno Kit 1/1-Kick.wav")
+            self.assertEqual(first_sample, "../../../Samples/Dub techno Kit 1/1-Kick.wav")
 
             # Re-export with backup policy -> creates _backup/
             results2 = exporter.export_all(

@@ -52,7 +52,13 @@ class TonverkExporter(BaseExporter):
             return f"{prefix}/{rel}" if prefix else rel
 
         # Default: "relative_to_output"
-        rel_os = os.path.relpath(sample.abs_path, start=output_path.parent)
+        try:
+            rel_os = os.path.relpath(sample.abs_path, start=output_path.parent)
+        except ValueError as exc:
+            raise ValueError(
+                f"Cannot compute relative path across different drives ({sample.abs_path} vs {output_path.parent}). "
+                "Use `--path-mode prefix_override --prefix '../../Samples'` or export directly to the same SD card drive."
+            ) from exc
         return PurePosixPath(*Path(rel_os).parts).as_posix()
 
     def render(self, kit: DrumKit, output_path: Path) -> str:

@@ -1,6 +1,7 @@
-# Local backups & generated manifests / outputs (may contain commercial audio samples!)
+# Local backups, sandbox demo & generated manifests / outputs (may contain commercial audio samples!)
 backups/
 output/
+sandbox_tonverk/
 *.wav
 *.aif
 *.aiff

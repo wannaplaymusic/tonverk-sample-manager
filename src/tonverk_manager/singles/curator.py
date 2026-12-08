@@ -169,12 +169,25 @@ def _unique_rel_path(folder: str, filename: str, used_lower: set[str]) -> str:
 
 def plan_single_player_curation(
     *,
-    uncler_m_root: Path,
+    source_library_root: Path | None = None,
+    uncler_m_root: Path | None = None,
     single_samples_dir: Path,
 ) -> SingleCuratePlan:
-    """Build complete plan for Single Player: 1-Drum hits, 2-Tonal/Leads, 5-Loops, and Basses cleanup."""
-    um = uncler_m_root.expanduser().resolve()
+    """Build complete plan for Single Player: 1-Drum hits, 2-Tonal/Leads, 5-Loops, and Basses cleanup.
+
+    Automatically falls back to generic keyword + duration discovery when named pack folders
+    are not present in `source_library_root`.
+    """
+    lib_in = source_library_root if source_library_root is not None else uncler_m_root
+    if lib_in is None:
+        raise ValueError("source_library_root is required")
+    um = lib_in.expanduser().resolve()
     ss = single_samples_dir.expanduser().resolve()
+    if not um.is_dir():
+        raise FileNotFoundError(
+            f"Source sample library directory not found: {um}\n"
+            "Make sure your Tonverk SD card is mounted and `singles.source_library_root` is set in config.toml."
+        )
     plan = SingleCuratePlan(single_samples_dir=ss)
 
     # Seed cross-directory SHA-256 table with existing Grainer/User files (excluding Basses which we process)
@@ -188,7 +201,7 @@ def plan_single_player_curation(
                 continue
             if basses_root in p.parents:
                 continue
-            rel = str(p.relative_to(ss))
+            rel = p.relative_to(ss).as_posix()
             used_lower.add(rel.lower())
             seen_hashes.add(_quick_sha256(p))
 
@@ -496,6 +509,80 @@ def plan_single_player_curation(
                     kit_added += 1
                     added += 1
 
+    # ------------------------------------------------------------------
+    # 5. Generic Auto-Discovery Fallback for any user's arbitrary library
+    #    (triggers only for buckets that matched 0 files from named packs)
+    # ------------------------------------------------------------------
+    need_drums = sum(plan.bucket_counts.get(k, 0) for k in drum_pools) == 0
+    need_leads = plan.bucket_counts.get("2-Tonal/Leads", 0) == 0
+    need_loops = (
+        plan.bucket_counts.get("5-Loops/1-Breaks-Jungle", 0)
+        + plan.bucket_counts.get("5-Loops/2-Drum-Machines", 0)
+        + plan.bucket_counts.get("5-Loops/4-Music-Kits", 0)
+    ) == 0
+
+    if need_drums or need_leads or need_loops:
+        g_counts: dict[str, int] = {}
+        g_limits = {
+            "1-Drum hits/1-Kick-808": 20,
+            "1-Drum hits/2-Snare-Rim-Clap": 20,
+            "1-Drum hits/3-Hat-Perc": 20,
+            "2-Tonal/Leads": 35,
+            "5-Loops/1-Breaks-Jungle": 30,
+            "5-Loops/2-Drum-Machines": 25,
+            "5-Loops/4-Music-Kits": 25,
+        }
+        for p in sorted(um.rglob("*.wav")):
+            if not p.is_file() or p.name.startswith("._"):
+                continue
+            rel_low = p.relative_to(um).as_posix().lower()
+            meta = _quick_wav_meta(p)
+            if not meta:
+                continue
+            dur = meta[3]
+
+            # Generic Loops (1.5s..16s with loop/break/bpm cues)
+            if need_loops and 1.5 <= dur <= 16.0 and (
+                "loop" in rel_low or "break" in rel_low or "jungle" in rel_low or _BPM_RE.search(p.stem)
+            ):
+                if any(k in rel_low for k in ("break", "jungle", "dnb")):
+                    tdir, mode = "5-Loops/1-Breaks-Jungle", "loop_16"
+                elif any(k in rel_low for k in ("909", "808", "707", "cr78", "drum_loop", "drum loop", "beat")):
+                    tdir, mode = "5-Loops/2-Drum-Machines", "loop_16"
+                else:
+                    tdir, mode = "5-Loops/4-Music-Kits", "loop_24"
+                if g_counts.get(tdir, 0) < g_limits[tdir]:
+                    fn = format_loop_filename(p)
+                    if _add(p, tdir, fn, mode, meta, source_tag="generic"):
+                        g_counts[tdir] = g_counts.get(tdir, 0) + 1
+                continue
+
+            # Generic Drum Top Selects (<2.2s)
+            if need_drums and 0.04 <= dur <= 2.2:
+                tdir = None
+                if any(k in rel_low for k in ("kick", "bd", "808")):
+                    tdir = "1-Drum hits/1-Kick-808"
+                elif any(k in rel_low for k in ("snare", "rim", "clap")):
+                    tdir = "1-Drum hits/2-Snare-Rim-Clap"
+                elif any(k in rel_low for k in ("hat", "hh", "ride", "cym", "perc", "shaker")):
+                    tdir = "1-Drum hits/3-Hat-Perc"
+                if tdir and g_counts.get(tdir, 0) < g_limits[tdir]:
+                    fn = f"{_clean_ascii(p.stem, max_len=24)}.wav"
+                    if _add(p, tdir, fn, "drum_mono16", meta, source_tag="generic"):
+                        g_counts[tdir] = g_counts.get(tdir, 0) + 1
+                    continue
+
+            # Generic Dry Leads (0.5s..6.5s)
+            if need_leads and 0.5 <= dur <= 6.5 and any(
+                k in rel_low for k in ("lead", "synth", "acid", "303", "101", "pluck", "stab")
+            ):
+                tdir = "2-Tonal/Leads"
+                if g_counts.get(tdir, 0) < g_limits[tdir]:
+                    prefix = "C_" if _ROOT_C_RE.search(p.name) else ""
+                    fn = f"{prefix}{_clean_ascii(p.stem, max_len=22)}.wav"
+                    if _add(p, tdir, fn, "lead_24", meta, source_tag="generic"):
+                        g_counts[tdir] = g_counts.get(tdir, 0) + 1
+
     return plan
 
 
@@ -504,9 +591,12 @@ def _transcode_single_sample(item: SinglePlanItem, dst_path: Path) -> bool:
     ffmpeg = shutil.which("ffmpeg")
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     if not ffmpeg:
-        if item.src_path.resolve() != dst_path.resolve():
-            shutil.copy2(item.src_path, dst_path)
-        return True
+        raise RuntimeError(
+            "ffmpeg is required for 48 kHz Single Player / Stretcher transcoding & normalization.\n"
+            "  macOS:   brew install ffmpeg\n"
+            "  Windows: winget install Gyan.FFmpeg\n"
+            "  Linux:   sudo apt install ffmpeg"
+        )
 
     # Write to temp path when normalizing in-place (e.g. Basses)
     tmp_dst = dst_path.with_suffix(".wav.tmp_sp")
@@ -620,7 +710,8 @@ def _transcode_single_sample(item: SinglePlanItem, dst_path: Path) -> bool:
 
 def curate_single_player_library(
     *,
-    uncler_m_root: Path,
+    source_library_root: Path | None = None,
+    uncler_m_root: Path | None = None,
     single_samples_dir: Path,
     backup_root: Path,
     manifest_path: Path,
@@ -629,6 +720,7 @@ def curate_single_player_library(
 ) -> tuple[SingleCuratePlan, SingleCurateResult]:
     """Execute Single Player & Stretcher curation + Basses 48kHz normalization safely."""
     plan = plan_single_player_curation(
+        source_library_root=source_library_root,
         uncler_m_root=uncler_m_root,
         single_samples_dir=single_samples_dir,
     )
@@ -670,11 +762,12 @@ def curate_single_player_library(
             sz = dst.stat().st_size
             written += 1
             total_bytes += sz
-            # If sanitized filename differed from old in-place Basses filename, remove old duplicate filename
+            # If sanitized filename differed (case-insensitively!) from old in-place Basses filename,
+            # queue old duplicate for removal (case-insensitive guard prevents unlink on exFAT/Windows).
             if (
                 item.source_tag == "User/Basses"
                 and item.src_path.parent == dst.parent
-                and item.src_path.name != dst.name
+                and item.src_path.name.lower() != dst.name.lower()
                 and item.src_path.is_file()
             ):
                 in_place_replaces.add(item.src_path)

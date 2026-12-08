@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -48,6 +49,9 @@ def sanitize_ascii_instrument_name(raw_name: str) -> str:
     cleaned = "".join(out_chars)
     cleaned = re.sub(r"[*?!'\"&+#@()\[\]:<>|/\\]", "", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if not cleaned:
+        digest = hashlib.sha256(raw_name.encode("utf-8", errors="ignore")).hexdigest()[:6]
+        return f"Multi_{digest}"
     return cleaned
 
 
@@ -154,8 +158,21 @@ def _classify_minifreak(raw_name: str) -> tuple[str, str]:
     return "2-MiniFreak/5-Presets N-Z", "MiniFreak 抽象命名預設 (N-Z)"
 
 
+def _classify_generic(name_low: str) -> tuple[str, str]:
+    """Generic musical role fallback for instruments without DN/MF/ST hardware prefixes."""
+    if any(k in name_low for k in ("bass", "sub", "808", "reese")):
+        return "4-Instruments/1-Bass", "Generic Bass instrument"
+    if any(k in name_low for k in ("pad", "atmos", "ambient", "drone", "chord", "string", "choir", "tape")):
+        return "4-Instruments/2-Pad-Atmos", "Generic Pad / Atmos / String instrument"
+    if any(k in name_low for k in ("key", "piano", "epiano", "rhodes", "organ", "bell", "vibra", "marimba", "kalimba")):
+        return "4-Instruments/3-Keys-Bell", "Generic Keys / Organ / Bell instrument"
+    if any(k in name_low for k in ("lead", "pluck", "synth", "brass", "guitar", "flute", "sax", "saw", "arp")):
+        return "4-Instruments/4-Lead-Pluck", "Generic Lead / Pluck / Synth instrument"
+    return "4-Custom-Auto", "Custom / auto-named instrument"
+
+
 def classify_multisample(instrument_name: str) -> MultiCategoryDecision:
-    """Classify a Multi Player instrument under Scheme A (Hardware Source + Functional Sub-split)."""
+    """Classify a Multi Player instrument (hardware prefix first, generic musical role fallback)."""
     clean = sanitize_ascii_instrument_name(instrument_name)
     upper = clean.upper()
     low = clean.lower()
@@ -167,5 +184,6 @@ def classify_multisample(instrument_name: str) -> MultiCategoryDecision:
         parent, reason = _classify_minifreak(clean)
         return MultiCategoryDecision(parent, "MiniFreak", reason)
     if upper.startswith("ST "):
-        return MultiCategoryDecision("3-Syntakt", "Syntakt", "Syntakt 合成音色（扁平存放）")
-    return MultiCategoryDecision("4-Custom-Auto", "Custom", "自訂 / 自動命名與多力度樂器")
+        return MultiCategoryDecision("3-Syntakt", "Syntakt", "Syntakt synth instrument")
+    parent, reason = _classify_generic(low)
+    return MultiCategoryDecision(parent, "Custom", reason)

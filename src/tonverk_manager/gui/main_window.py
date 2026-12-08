@@ -1,9 +1,8 @@
-"""Main PySide6 window for Tonverk Sample Manager (Phase 1.5 Desktop App)."""
+"""Main PySide6 window for Tonverk Sample Manager (Subtracks Drum Kit Desktop App)."""
 
 from __future__ import annotations
 
 import copy
-import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -65,7 +64,7 @@ class MainWindow(QMainWindow):
         self._updating_checks = False
         self.player = SampleAuditionPlayer()
 
-        self.setWindowTitle("Tonverk Sample Manager — Phase 1.5: Drum Kit Workbench")
+        self.setWindowTitle("Tonverk Sample Manager — Drum Kit Workbench")
         self.resize(1380, 880)
         self.setMinimumSize(1080, 700)
 
@@ -547,16 +546,23 @@ class MainWindow(QMainWindow):
         self._refresh_current_kit_preview()
 
     # --------------------------------------------------------------- Actions
+    def _default_browse_dir(self, current_text: str) -> str:
+        if current_text and Path(current_text).expanduser().exists():
+            return current_text
+        if Path("/Volumes").is_dir():
+            return "/Volumes"
+        return str(Path.home())
+
     def _browse_source(self) -> None:
         chosen = QFileDialog.getExistingDirectory(
-            self, "選擇 Sample 來源根目錄", self.edit_source.text() or "/Volumes"
+            self, "選擇 Sample 來源根目錄", self._default_browse_dir(self.edit_source.text())
         )
         if chosen:
             self.edit_source.setText(chosen)
 
     def _browse_output(self) -> None:
         chosen = QFileDialog.getExistingDirectory(
-            self, "選擇 .eldrum 輸出目錄", self.edit_output.text() or "/Volumes"
+            self, "選擇 .eldrum 輸出目錄", self._default_browse_dir(self.edit_output.text())
         )
         if chosen:
             self.edit_output.setText(chosen)
@@ -576,7 +582,7 @@ class MainWindow(QMainWindow):
         out_dir = Path(self.edit_output.text().strip()).expanduser()
         target = out_dir if out_dir.exists() else out_dir.parent
         if target.exists():
-            subprocess.Popen(["open", str(target)])
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
         else:
             QMessageBox.information(self, "路徑不存在", f"找不到目錄：\n{out_dir}")
 

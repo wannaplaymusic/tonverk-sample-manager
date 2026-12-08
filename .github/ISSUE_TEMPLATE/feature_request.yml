@@ -1,0 +1,18 @@
+name: Feature Request / New Pack Profile
+description: Suggest a new machine workflow, exporter, or third-party sample/wavetable pack rule
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Hardware Workflow Need
+      description: Which Tonverk machine (Subtracks / Wavefinder / Waveswarmer / Multi Player / Grainer / Single Player / Stretcher) does this help?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution or Pack Structure
+      description: Include example folder/file naming conventions (filenames only, no copyrighted WAVs).
+    validations:
+      required: true

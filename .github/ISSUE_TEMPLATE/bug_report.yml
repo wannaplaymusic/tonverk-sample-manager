@@ -1,0 +1,32 @@
+name: Bug Report
+description: Report a bug, SD card edge case, or Tonverk OS compatibility issue
+labels: ["bug"]
+body:
+  - type: input
+    id: os
+    attributes:
+      label: Operating System & Python Version
+      placeholder: "e.g., macOS 15.2 / Python 3.12.4 (or Windows 11 / Ubuntu 24.04)"
+    validations:
+      required: true
+  - type: input
+    id: tonverk_os
+    attributes:
+      label: Elektron Tonverk OS Version
+      placeholder: "e.g., OS 1.5.0"
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command Executed
+      placeholder: "e.g., python3 run.py wt-audit --show-files"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What Happened?
+      description: Paste terminal output or error trace. Do NOT upload copyrighted audio files.
+    validations:
+      required: true

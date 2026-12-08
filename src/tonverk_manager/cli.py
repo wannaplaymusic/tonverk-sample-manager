@@ -11,6 +11,7 @@ from .classifier import SampleClassifier
 from .config import AppConfig, load_config
 from .exporters import TonverkExporter
 from .models import PackingReport, SampleEntry
+from .onboarding import create_demo_sandbox, run_doctor, run_init
 from .packer import DrumKitPacker
 from .grainer import curate_grainer_library, plan_grainer_curation
 from .multisample import (
@@ -563,24 +564,24 @@ def _cmd_grainer_curate(args: argparse.Namespace) -> int:
     gr = cfg.grainer
     plan, res = curate_grainer_library(
         user_root=gr.user_root,
-        uncler_m_root=gr.uncler_m_root,
+        source_library_root=gr.source_library_root,
         single_samples_dir=gr.single_samples_dir,
         manifest_path=gr.manifest_file,
         dry_run=args.dry_run,
         clean_sd=not args.no_dot_clean,
     )
     print("=" * 72)
-    print("Grainer 方案 A 策展轉檔 (48kHz / 24-bit / -1.0 dBFS)" + (" (Dry-Run)" if res.dry_run else " 完成！"))
+    print("Grainer Curation (48kHz / 24-bit / -1.0 dBFS)" + (" (Dry-Run)" if res.dry_run else " Complete!"))
     print("=" * 72)
     for b, cnt in plan.bucket_selected.items():
         sc = plan.bucket_scanned.get(b, 0)
-        print(f"  - {b:<30}: 掃描 {sc:>4} -> 精選 {cnt:>3} 檔")
-    print(f"總精選數             : {len(plan.selected)} 檔 (去重略過 {plan.duplicates_skipped} 檔)")
+        print(f"  - {b:<30}: scanned {sc:>4} -> selected {cnt:>3}")
+    print(f"Total selected       : {len(plan.selected)} (duplicates skipped: {plan.duplicates_skipped})")
     if not res.dry_run:
         mb = res.total_dst_bytes / (1024 * 1024)
-        print(f"實際寫入 / 失敗      : {res.written_count} / {res.failed_count} ({mb:.1f} MB)")
-        print(f"策展清單檔案         : {res.manifest_path}")
-        print(f"macOS 幽靈檔         : {res.clean_message}")
+        print(f"Written / Failed     : {res.written_count} / {res.failed_count} ({mb:.1f} MB)")
+        print(f"Manifest             : {res.manifest_path}")
+        print(f"SD Hygiene           : {res.clean_message}")
     return 0
 
 
@@ -588,7 +589,7 @@ def _cmd_single_curate(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     sg = cfg.singles
     plan, res = curate_single_player_library(
-        uncler_m_root=sg.uncler_m_root,
+        source_library_root=sg.source_library_root,
         single_samples_dir=sg.single_samples_dir,
         backup_root=sg.backup_root,
         manifest_path=sg.manifest_file,
@@ -596,19 +597,55 @@ def _cmd_single_curate(args: argparse.Namespace) -> int:
         clean_sd=not args.no_dot_clean,
     )
     print("=" * 72)
-    print("Single Player & Stretcher 策展與 Basses 正規化" + (" (Dry-Run)" if res.dry_run else " 完成！"))
+    print("Single Player & Stretcher Curation" + (" (Dry-Run)" if res.dry_run else " Complete!"))
     print("=" * 72)
     for folder, cnt in sorted(plan.bucket_counts.items()):
-        print(f"  - {folder:<32}: {cnt:>3} 檔")
-    print(f"總處理項數           : {len(plan.items)} 檔 (跨目錄去重略過 {plan.duplicates_skipped} 檔)")
+        print(f"  - {folder:<32}: {cnt:>3}")
+    print(f"Total planned        : {len(plan.items)} (duplicates skipped: {plan.duplicates_skipped})")
     if not res.dry_run:
         mb = res.total_dst_bytes / (1024 * 1024)
-        print(f"實際寫入 / 失敗      : {res.written_count} / {res.failed_count} ({mb:.1f} MB)")
-        print(f"Basses Loop 移出整理 : {res.relocated_basses_loops} 檔 -> 5-Loops/3-Bass-Acid")
+        print(f"Written / Failed     : {res.written_count} / {res.failed_count} ({mb:.1f} MB)")
+        print(f"Relocated Bass Loops : {res.relocated_basses_loops} -> 5-Loops/3-Bass-Acid")
         if res.backup_dir:
-            print(f"既有 Basses 冷備份   : {res.backup_dir}")
-        print(f"策展清單檔案         : {res.manifest_path}")
-        print(f"macOS 幽靈檔         : {res.clean_message}")
+            print(f"Cold Backup          : {res.backup_dir}")
+        print(f"Manifest             : {res.manifest_path}")
+        print(f"SD Hygiene           : {res.clean_message}")
+    return 0
+
+
+def _cmd_init(args: argparse.Namespace) -> int:
+    cfg_path = Path(args.config).expanduser().resolve()
+    example_path = cfg_path.parent / "config.example.toml"
+    if not example_path.is_file():
+        example_path = Path(__file__).resolve().parents[2] / "config.example.toml"
+    return run_init(cfg_path, example_path, force=args.force)
+
+
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    return run_doctor(Path(args.config).expanduser().resolve())
+
+
+def _cmd_demo(args: argparse.Namespace) -> int:
+    sandbox_dir = Path(args.dir).expanduser().resolve()
+    cfg_path = create_demo_sandbox(sandbox_dir)
+    print(f"[demo] Created synthetic Tonverk sandbox at: {sandbox_dir}")
+    print(f"[demo] Sandbox config: {cfg_path}\n")
+
+    cfg = load_config(cfg_path)
+    entries, classifier, report = _run_pipeline(cfg)
+    _print_preview_report(cfg, entries, classifier, report)
+
+    wt_rep = audit_wavetables(cfg.wavetables.user_root, cfg.wavetables.wavetables_dir)
+    print()
+    _print_wt_audit_report(wt_rep)
+
+    ms_rep = audit_multisamples(cfg.multisample.user_root, cfg.multisample.multi_dir)
+    print("\n" + "=" * 72)
+    print(f"Multi Player Sandbox Audit — {ms_rep.multi_dir}")
+    print("=" * 72)
+    print(f"  Instruments scanned : {len(ms_rep.instruments)}")
+    print(f"  NFC/NFD mismatches  : {len(ms_rep.nfc_nfd_broken)} (macOS NFD vs Linux NFC caught!)")
+    print(f"\n[demo] Safe to inspect or delete `{sandbox_dir}` anytime.")
     return 0
 
 
@@ -682,9 +719,31 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="tonverk-mgr",
-        description="Tonverk Sample Manager — Phase 1: Drum Kit 自動分類與 .eldrum 映射檔產生器",
+        description=(
+            "Tonverk Sample Manager — All-in-one CLI for Elektron Tonverk\n"
+            "  Getting Started : init | doctor | demo\n"
+            "  Subtracks Drums : inspect-genres | preview | build | validate | scan\n"
+            "  Wavefinder WT   : wt-audit | wt-organize | wt-rollback\n"
+            "  Multi Player    : multi-audit | multi-fix | multi-organize | multi-rollback\n"
+            "  Grainer & Single: grainer-curate | single-curate | clean-sd"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    # init / doctor / demo
+    p_init = sub.add_parser("init", help="Create config.toml from config.example.toml (auto-detects Tonverk SD card)")
+    p_init.add_argument("-c", "--config", type=Path, default=_default_config_path())
+    p_init.add_argument("--force", action="store_true", help="Overwrite existing config.toml")
+    p_init.set_defaults(func=_cmd_init)
+
+    p_doc = sub.add_parser("doctor", help="Check Python, config.toml, SD card mount, ffmpeg, and PySide6")
+    p_doc.add_argument("-c", "--config", type=Path, default=_default_config_path())
+    p_doc.set_defaults(func=_cmd_doctor)
+
+    p_demo = sub.add_parser("demo", help="Create a safe synthetic sandbox SD card and run read-only previews")
+    p_demo.add_argument("--dir", default="./sandbox_tonverk", help="Sandbox output directory (default: ./sandbox_tonverk)")
+    p_demo.set_defaults(func=_cmd_demo)
 
     # preview (dry-run)
     p_preview = sub.add_parser(
@@ -790,7 +849,7 @@ def build_parser() -> argparse.ArgumentParser:
     # wt-organize
     p_wto = sub.add_parser(
         "wt-organize",
-        help="安全備份、DSP 正規化並依多角色共識分類重整 Wavefinder 波表庫",
+        help="Backup, DSP-normalize (<=64f / 48kHz header / 32f) and organize Wavefinder wavetables",
     )
     p_wto.add_argument("-c", "--config", type=Path, default=_default_config_path())
     p_wto.add_argument("--user-root", help="覆蓋 Tonverk User 根目錄")
@@ -817,12 +876,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_wtr.set_defaults(func=_cmd_wt_rollback)
 
     # multi-audit
-    p_ma = sub.add_parser("multi-audit", help="檢測所有自製 Multi Player (.elmulti) 異常與專案引用")
+    p_ma = sub.add_parser("multi-audit", help="Audit Multi Player (.elmulti) Unicode links, clipping, size, and project Ref-Locks")
     p_ma.add_argument("-c", "--config", type=Path, default=_default_config_path())
     p_ma.set_defaults(func=_cmd_multi_audit)
 
     # multi-fix
-    p_mf = sub.add_parser("multi-fix", help="Multi Player Phase 1：備份並修復 EÅ 斷鏈、50%% 符號與非 Ref-Lock 爆表峰值")
+    p_mf = sub.add_parser("multi-fix", help="Backup and repair Multi Player NFC/NFD names, symbols, and lossless -1.0 dBFS peaks")
     p_mf.add_argument("-c", "--config", type=Path, default=_default_config_path())
     p_mf.add_argument("--dry-run", action="store_true")
     p_mf.add_argument("--no-ascii", action="store_true")
@@ -832,27 +891,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_mf.set_defaults(func=_cmd_multi_fix)
 
     # multi-organize
-    p_mo = sub.add_parser("multi-organize", help="Multi Player Phase 2：依方案 A 分類非引用音色並保留 Ref-Lock")
+    p_mo = sub.add_parser("multi-organize", help="Organize unreferenced Multi Player instruments while Ref-Locking project dependencies")
     p_mo.add_argument("-c", "--config", type=Path, default=_default_config_path())
     p_mo.add_argument("--dry-run", action="store_true")
     p_mo.add_argument("--no-dot-clean", action="store_true")
     p_mo.set_defaults(func=_cmd_multi_organize)
 
     # multi-rollback
-    p_mr = sub.add_parser("multi-rollback", help="還原 Multi Player Phase 2 分類搬移")
+    p_mr = sub.add_parser("multi-rollback", help="Roll back Multi Player folder moves using the migration manifest")
     p_mr.add_argument("-c", "--config", type=Path, default=_default_config_path())
     p_mr.add_argument("--dry-run", action="store_true")
     p_mr.set_defaults(func=_cmd_multi_rollback)
 
     # grainer-curate
-    p_gc = sub.add_parser("grainer-curate", help="從唯讀素材庫策展並正規化 Grainer 素材至 User/Single Samples")
+    p_gc = sub.add_parser("grainer-curate", help="Curate & normalize (48kHz/24-bit) Grainer samples from a read-only library")
     p_gc.add_argument("-c", "--config", type=Path, default=_default_config_path())
     p_gc.add_argument("--dry-run", action="store_true")
     p_gc.add_argument("--no-dot-clean", action="store_true")
     p_gc.set_defaults(func=_cmd_grainer_curate)
 
     # single-curate
-    p_sc = sub.add_parser("single-curate", help="補齊 1-Drum hits / 2-Tonal/Leads / 5-Loops 並正規化既有 Basses")
+    p_sc = sub.add_parser("single-curate", help="Curate 1-Drum hits / 2-Tonal/Leads / 5-Loops and normalize existing Basses to 48kHz")
     p_sc.add_argument("-c", "--config", type=Path, default=_default_config_path())
     p_sc.add_argument("--dry-run", action="store_true")
     p_sc.add_argument("--no-dot-clean", action="store_true")
@@ -866,8 +925,18 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except (FileNotFoundError, ValueError) as exc:
-        print(f"[錯誤] {exc}", file=sys.stderr)
+    except FileNotFoundError as exc:
+        msg = str(exc)
+        print(f"[Error] {msg}", file=sys.stderr)
+        if "config.toml" in msg:
+            print(
+                "  Hint: Run `python3 run.py init` (auto-detects Tonverk SD card) "
+                "or `cp config.example.toml config.toml`.",
+                file=sys.stderr,
+            )
+        return 1
+    except (ValueError, RuntimeError) as exc:
+        print(f"[Error] {exc}", file=sys.stderr)
         return 1
 
 

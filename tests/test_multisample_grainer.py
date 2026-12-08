@@ -74,6 +74,8 @@ class TestMultisampleAndGrainer(unittest.TestCase):
         self.assertEqual(classify_multisample("MF TYLECODON").target_parent, "2-MiniFreak/5-Presets N-Z")
         self.assertEqual(classify_multisample("ST JAVA").target_parent, "3-Syntakt")
         self.assertEqual(classify_multisample("HANDY FIXTURE").target_parent, "4-Custom-Auto")
+        self.assertEqual(classify_multisample("Warm Pad Synth").target_parent, "4-Instruments/2-Pad-Atmos")
+        self.assertTrue(sanitize_ascii_instrument_name("日本語シンセ").startswith("Multi_"))
         self.assertEqual(sanitize_grainer_filename("My_Cool-Pad (100%)!"), "My Cool Pad 100.wav")
 
     def test_multisample_fix_ref_lock_organize_and_rollback(self) -> None:
@@ -162,18 +164,18 @@ class TestMultisampleAndGrainer(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             user_root = root / "User"
-            um_root = root / "Uncler M"
+            lib_root = root / "Samples"
             ss_dir = user_root / "Single Samples"
             manifest = root / "output/grainer.json"
 
-            src = um_root / "AMBIENCE" / "Warm Rain_01.wav"
+            src = lib_root / "AMBIENCE" / "Warm Rain_01.wav"
             _write_extensible_float32_stereo(src, 48000 * 3, peak=0.4)
             orig_bytes = src.read_bytes()
 
             buckets = (
                 CurationBucket(
                     target_rel_dir="3-Textures/1-Ambience",
-                    source_root_key="uncler_m",
+                    source_root_key="library",
                     source_subfolders=("AMBIENCE",),
                     quota=0,
                     min_sec=1.0,
@@ -181,7 +183,7 @@ class TestMultisampleAndGrainer(unittest.TestCase):
             )
             plan, res = curate_grainer_library(
                 user_root=user_root,
-                uncler_m_root=um_root,
+                source_library_root=lib_root,
                 single_samples_dir=ss_dir,
                 manifest_path=manifest,
                 dry_run=False,
@@ -198,6 +200,31 @@ class TestMultisampleAndGrainer(unittest.TestCase):
             hdr = parse_multi_wav_info(out_wav)
             assert hdr is not None
             self.assertEqual(hdr.sample_rate, 48000)
+
+    def test_grainer_generic_fallback_on_foreign_library(self) -> None:
+        """Ensure users without author-specific folder names still get smart DSP curation."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            user_root = root / "User"
+            lib_root = root / "MyGermanLibrary"
+            ss_dir = user_root / "Single Samples"
+            manifest = root / "output/grainer_generic.json"
+
+            _write_extensible_float32_stereo(lib_root / "MyCustomPads/Lush Pad 01.wav", 48000 * 4, peak=0.5)
+            _write_extensible_float32_stereo(lib_root / "BerlinField/Subway Texture.wav", 48000 * 4, peak=0.4)
+
+            plan, _ = curate_grainer_library(
+                user_root=user_root,
+                source_library_root=lib_root,
+                single_samples_dir=ss_dir,
+                manifest_path=manifest,
+                dry_run=True,
+                clean_sd=False,
+            )
+            self.assertEqual(len(plan.selected), 2)
+            targets = {c.target_rel_dir for c in plan.selected}
+            self.assertIn("2-Tonal/Pads", targets)
+            self.assertIn("3-Textures/2-Found Sounds", targets)
 
 
 if __name__ == "__main__":

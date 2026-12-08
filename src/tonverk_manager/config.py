@@ -129,17 +129,27 @@ class MultisampleConfig:
 @dataclass
 class GrainerConfig:
     user_root: Path = Path("/Volumes/TONVERK/User")
-    uncler_m_root: Path = Path("/Volumes/TONVERK/Samples")
+    source_library_root: Path = Path("/Volumes/TONVERK/Samples")
     single_samples_dir: Path = Path("/Volumes/TONVERK/User/Single Samples")
     manifest_file: Path = Path("./output/grainer_curation_manifest.json")
+
+    @property
+    def uncler_m_root(self) -> Path:
+        """Deprecated alias kept for backward compatibility."""
+        return self.source_library_root
 
 
 @dataclass
 class SinglesConfig:
-    uncler_m_root: Path = Path("/Volumes/TONVERK/Samples")
+    source_library_root: Path = Path("/Volumes/TONVERK/Samples")
     single_samples_dir: Path = Path("/Volumes/TONVERK/User/Single Samples")
     backup_root: Path = Path("./backups")
     manifest_file: Path = Path("./output/single_player_curation_manifest.json")
+
+    @property
+    def uncler_m_root(self) -> Path:
+        """Deprecated alias kept for backward compatibility."""
+        return self.source_library_root
 
 
 @dataclass
@@ -171,7 +181,10 @@ def load_config(config_path: str | Path) -> AppConfig:
 
     def _resolve_path(value: str) -> Path:
         p = Path(value).expanduser()
-        return p if p.is_absolute() else (base_dir / p).resolve()
+        # Keep POSIX-style rooted paths (e.g. "/Volumes/...") as-is even on Windows so they don't join base_dir
+        if p.is_absolute() or value.startswith("/"):
+            return p
+        return (base_dir / p).resolve()
 
     paths_raw = raw.get("paths", {})
     paths = PathsConfig(
@@ -326,7 +339,7 @@ def load_config(config_path: str | Path) -> AppConfig:
     gr_raw = raw.get("grainer", {})
     grainer = GrainerConfig(
         user_root=_resolve_path(gr_raw.get("user_root", "/Volumes/TONVERK/User")),
-        uncler_m_root=_resolve_path(
+        source_library_root=_resolve_path(
             gr_raw.get("source_library_root")
             or gr_raw.get("uncler_m_root")
             or "/Volumes/TONVERK/Samples"
@@ -341,7 +354,7 @@ def load_config(config_path: str | Path) -> AppConfig:
 
     sg_raw = raw.get("singles", {})
     singles = SinglesConfig(
-        uncler_m_root=_resolve_path(
+        source_library_root=_resolve_path(
             sg_raw.get("source_library_root")
             or sg_raw.get("uncler_m_root")
             or "/Volumes/TONVERK/Samples"

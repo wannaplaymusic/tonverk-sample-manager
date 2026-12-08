@@ -30,7 +30,7 @@ MIN_GRAINER_SEC: float = 1.5
 @dataclass(frozen=True)
 class CurationBucket:
     target_rel_dir: str  # relative to User/Single Samples
-    source_root_key: str  # "recordings" | "uncler_m"
+    source_root_key: str  # "recordings" | "library"
     source_subfolders: tuple[str, ...]  # relative to source_root
     quota: int  # max files to select (0 = take all valid)
     min_sec: float = MIN_GRAINER_SEC
@@ -48,41 +48,41 @@ DEFAULT_SCHEME_A_BUCKETS: tuple[CurationBucket, ...] = (
         min_sec=0.5,
         max_sec=20.0,
         prefer_sustained=False,
-        description="User/Recordings 既有自錄立體聲素材",
+        description="User/Recordings stereo captures",
     ),
     CurationBucket(
         target_rel_dir="2-Tonal/Chords",
-        source_root_key="uncler_m",
-        source_subfolders=("SM chord_shots",),
-        quota=0,
+        source_root_key="library",
+        source_subfolders=("SM chord_shots", "Chords", "Chord Shots"),
+        quota=25,
         min_sec=0.8,
         max_sec=18.0,
         prefer_sustained=True,
-        description="Tier 1: Dub Techno 和弦顆粒雲 (SM chord_shots)",
+        description="Chord shots & harmonic clouds",
     ),
     CurationBucket(
         target_rel_dir="2-Tonal/Pads",
-        source_root_key="uncler_m",
-        source_subfolders=("Synths/AYN PAD", "Synths/Arp Omni"),
+        source_root_key="library",
+        source_subfolders=("Synths/AYN PAD", "Synths/Arp Omni", "Pads"),
         quota=30,
         min_sec=2.0,
         max_sec=18.0,
         prefer_sustained=True,
-        description="Tier 3 DSP 精選持續平滑 Pad",
+        description="DSP-curated sustained smooth pads",
     ),
     CurationBucket(
         target_rel_dir="2-Tonal/Drones",
-        source_root_key="uncler_m",
-        source_subfolders=("Synths/Modular Creations", "Found Sounds/Vortex"),
+        source_root_key="library",
+        source_subfolders=("Synths/Modular Creations", "Found Sounds/Vortex", "Drones"),
         quota=30,
         min_sec=2.5,
         max_sec=18.0,
         prefer_sustained=True,
-        description="Tier 3 DSP 精選演進 Drone 與低頻織體",
+        description="DSP-curated evolving drones & textures",
     ),
     CurationBucket(
         target_rel_dir="2-Tonal/Phrases",
-        source_root_key="uncler_m",
+        source_root_key="library",
         source_subfolders=(
             "GTR",
             "LOOP/Rhodes Loop",
@@ -91,26 +91,28 @@ DEFAULT_SCHEME_A_BUCKETS: tuple[CurationBucket, ...] = (
             "LOOP/Jazz",
             "LOOP/Global Instruments",
             "LOOP/Neo Synth Riffs",
+            "Phrases",
+            "Guitar",
         ),
         quota=55,
         min_sec=1.5,
         max_sec=18.0,
         prefer_sustained=False,
-        description="Tier 1 GTR (32) + Tier 2 精選無鼓旋律樂句",
+        description="Acoustic / melodic phrases without drums",
     ),
     CurationBucket(
         target_rel_dir="3-Textures/1-Ambience",
-        source_root_key="uncler_m",
-        source_subfolders=("AMBIENCE",),
-        quota=0,
+        source_root_key="library",
+        source_subfolders=("AMBIENCE", "Ambience", "Atmospheres"),
+        quota=30,
         min_sec=1.5,
         max_sec=20.0,
         prefer_sustained=True,
-        description="Tier 1: 全立體聲環境空間底噪 (AMBIENCE)",
+        description="Stereo ambient beds & room tones",
     ),
     CurationBucket(
         target_rel_dir="3-Textures/2-Found Sounds",
-        source_root_key="uncler_m",
+        source_root_key="library",
         source_subfolders=(
             "Found Sounds/FX Textures",
             "Found Sounds/Outdoors",
@@ -119,22 +121,25 @@ DEFAULT_SCHEME_A_BUCKETS: tuple[CurationBucket, ...] = (
             "Found Sounds/Metal",
             "Found Sounds/Wood",
             "Found Sounds/Plastic Glass",
+            "Found Sounds",
+            "Field Recordings",
+            "Textures",
         ),
         quota=48,
         min_sec=2.0,
         max_sec=20.0,
         prefer_sustained=True,
-        description="Tier 2: Found Sounds 各材質有機紋理 DSP 精選",
+        description="Organic & foley textures (DSP-curated)",
     ),
     CurationBucket(
         target_rel_dir="4-FX",
-        source_root_key="uncler_m",
-        source_subfolders=("SFX/Glitch SFX Laboratory", "SFX/PML FX"),
+        source_root_key="library",
+        source_subfolders=("SFX/Glitch SFX Laboratory", "SFX/PML FX", "FX", "SFX"),
         quota=32,
         min_sec=2.0,
         max_sec=18.0,
         prefer_sustained=False,
-        description="Tier 3: 長尾有機與 Glitch 紋理 FX 精選",
+        description="Long-tail textural & glitch FX",
     ),
 )
 
@@ -343,24 +348,64 @@ def _quick_audio_sha256(path: Path) -> str:
     return h.hexdigest()[:24]
 
 
+def _generic_grainer_target(rel_path_low: str, ch: int, dur: float, crest: float) -> str | None:
+    """Keyword + DSP auto-discovery fallback for any user's arbitrary sample library."""
+    if any(k in rel_path_low for k in ("kick", "snare", "hihat", "clap", "hat", "drum_hit", "drums/")):
+        return None
+    if any(k in rel_path_low for k in ("chord", "stab")):
+        return "2-Tonal/Chords"
+    if any(k in rel_path_low for k in ("drone", "vortex")):
+        return "2-Tonal/Drones"
+    if any(k in rel_path_low for k in ("pad", "string", "choir", "synth")):
+        return "2-Tonal/Pads"
+    if any(k in rel_path_low for k in ("ambien", "atmos", "soundscape", "room")):
+        return "3-Textures/1-Ambience"
+    if any(k in rel_path_low for k in ("found", "foley", "field", "texture", "nature", "rain", "wind", "metal", "wood")):
+        return "3-Textures/2-Found Sounds"
+    if any(k in rel_path_low for k in ("guitar", "gtr", "piano", "rhodes", "melod", "phrase", "vocal", "vox")):
+        return "2-Tonal/Phrases"
+    if any(k in rel_path_low for k in ("fx", "sfx", "glitch", "riser", "sweep")):
+        return "4-FX"
+    # Pure DSP fallback when path has no semantic keywords
+    if dur >= 3.0 and ch == 2 and crest <= 6.5:
+        return "2-Tonal/Pads"
+    if dur >= 2.5 and crest <= 8.0:
+        return "3-Textures/2-Found Sounds"
+    return None
+
+
 def plan_grainer_curation(
     *,
     user_root: Path,
-    uncler_m_root: Path,
+    source_library_root: Path | None = None,
+    uncler_m_root: Path | None = None,
     single_samples_dir: Path,
     buckets: tuple[CurationBucket, ...] = DEFAULT_SCHEME_A_BUCKETS,
 ) -> GrainerPlan:
-    """Scan read-only source pools, score candidates by DSP suitability, and build curation plan."""
+    """Scan read-only source pools, score candidates by DSP suitability, and build curation plan.
+
+    Automatically falls back to generic Keyword + DSP auto-discovery when none of the named
+    default subfolders exist in `source_library_root`.
+    """
+    lib_root_in = source_library_root if source_library_root is not None else uncler_m_root
+    if lib_root_in is None:
+        raise ValueError("source_library_root is required")
     user_root = user_root.expanduser().resolve()
-    uncler_m_root = uncler_m_root.expanduser().resolve()
+    lib_root = lib_root_in.expanduser().resolve()
     single_samples_dir = single_samples_dir.expanduser().resolve()
+    if not lib_root.is_dir():
+        raise FileNotFoundError(
+            f"Source sample library directory not found: {lib_root}\n"
+            "Make sure your Tonverk SD card is mounted and `grainer.source_library_root` is set in config.toml."
+        )
     plan = GrainerPlan(single_samples_dir=single_samples_dir)
 
     seen_hashes: set[str] = set()
     used_dst_lower: set[str] = set()
+    library_matched_any = False
 
     for bucket in buckets:
-        base_root = (user_root / "Recordings") if bucket.source_root_key == "recordings" else uncler_m_root
+        base_root = (user_root / "Recordings") if bucket.source_root_key == "recordings" else lib_root
         by_sub: dict[str, list[GrainerCandidate]] = {}
         scanned_here = 0
 
@@ -368,6 +413,8 @@ def plan_grainer_curation(
             src_dir = base_root if sub == "." else (base_root / sub)
             if not src_dir.is_dir():
                 continue
+            if bucket.source_root_key != "recordings":
+                library_matched_any = True
             cands: list[GrainerCandidate] = []
             for p in sorted(src_dir.rglob("*.wav")):
                 if not p.is_file() or p.name.startswith("._"):
@@ -464,6 +511,83 @@ def plan_grainer_curation(
 
         plan.bucket_selected[bucket.target_rel_dir] = accepted
 
+    # Generic Keyword + DSP Auto-Discovery Fallback when none of the named default subfolders exist
+    if not library_matched_any:
+        quotas = {
+            "2-Tonal/Chords": 25,
+            "2-Tonal/Pads": 30,
+            "2-Tonal/Drones": 30,
+            "2-Tonal/Phrases": 40,
+            "3-Textures/1-Ambience": 25,
+            "3-Textures/2-Found Sounds": 40,
+            "4-FX": 30,
+        }
+        discovered: dict[str, list[GrainerCandidate]] = {k: [] for k in quotas}
+        scanned_generic = 0
+        for p in sorted(lib_root.rglob("*.wav")):
+            if not p.is_file() or p.name.startswith("._"):
+                continue
+            scanned_generic += 1
+            metrics = _analyze_wav_for_grainer(p, max_sec=MAX_GRAINER_SEC)
+            if metrics is None:
+                continue
+            ch, sr, bps, dur, active_ratio, crest, s_start, s_dur = metrics
+            if dur < MIN_GRAINER_SEC or active_ratio < 0.45:
+                continue
+            rel_low = p.relative_to(lib_root).as_posix().lower()
+            target_dir = _generic_grainer_target(rel_low, ch, dur, crest)
+            if target_dir is None:
+                continue
+            score = _score_candidate(
+                ch,
+                dur,
+                active_ratio,
+                crest,
+                prefer_sustained=(target_dir != "4-FX"),
+            )
+            discovered[target_dir].append(
+                GrainerCandidate(
+                    src_path=p,
+                    source_subfolder=p.parent.relative_to(lib_root).as_posix(),
+                    target_rel_dir=target_dir,
+                    clean_filename=sanitize_grainer_filename(p.stem),
+                    channels=ch,
+                    sample_rate=sr,
+                    bits_per_sample=bps,
+                    duration_sec=dur,
+                    active_ratio=active_ratio,
+                    crest_factor=crest,
+                    score=score,
+                    slice_start_sec=s_start,
+                    slice_dur_sec=s_dur,
+                )
+            )
+        for target_dir, cands in discovered.items():
+            cands.sort(key=lambda c: (-c.score, c.src_path.name.lower()))
+            plan.bucket_scanned[target_dir] = len(cands)
+            accepted = 0
+            for c in cands[: quotas[target_dir]]:
+                h = _quick_audio_sha256(c.src_path)
+                if h in seen_hashes:
+                    plan.duplicates_skipped += 1
+                    continue
+                seen_hashes.add(h)
+                c.sha256 = h
+                fn = c.clean_filename
+                cand_rel = f"{target_dir}/{fn}"
+                if cand_rel.lower() in used_dst_lower:
+                    stem = Path(fn).stem
+                    n = 2
+                    while f"{target_dir}/{stem} {n}.wav".lower() in used_dst_lower:
+                        n += 1
+                    fn = f"{stem} {n}.wav"
+                    cand_rel = f"{target_dir}/{fn}"
+                used_dst_lower.add(cand_rel.lower())
+                c.clean_filename = fn
+                plan.selected.append(c)
+                accepted += 1
+            plan.bucket_selected[target_dir] = accepted
+
     return plan
 
 
@@ -472,8 +596,12 @@ def _transcode_grainer_sample(cand: GrainerCandidate, dst_path: Path) -> bool:
     ffmpeg = shutil.which("ffmpeg")
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     if not ffmpeg:
-        shutil.copy2(cand.src_path, dst_path)
-        return True
+        raise RuntimeError(
+            "ffmpeg is required for 48 kHz / 24-bit Grainer transcoding & normalization.\n"
+            "  macOS:   brew install ffmpeg\n"
+            "  Windows: winget install Gyan.FFmpeg\n"
+            "  Linux:   sudo apt install ffmpeg"
+        )
 
     # Build slice + trim filter
     trim_args: list[str] = []
@@ -591,7 +719,8 @@ def _transcode_grainer_sample(cand: GrainerCandidate, dst_path: Path) -> bool:
 def curate_grainer_library(
     *,
     user_root: Path,
-    uncler_m_root: Path,
+    source_library_root: Path | None = None,
+    uncler_m_root: Path | None = None,
     single_samples_dir: Path,
     manifest_path: Path,
     dry_run: bool = True,
@@ -601,6 +730,7 @@ def curate_grainer_library(
     """Run Grainer curation (read-only on source library -> normalized 48kHz/24-bit in User/Single Samples)."""
     plan = plan_grainer_curation(
         user_root=user_root,
+        source_library_root=source_library_root,
         uncler_m_root=uncler_m_root,
         single_samples_dir=single_samples_dir,
         buckets=buckets,

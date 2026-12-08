@@ -5,17 +5,50 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tonverk-sample-manager"
 version = "0.2.0"
-description = "All-in-one Elektron Tonverk Sample, Drum Kit (.eldrum), Wavefinder Wavetable, Multi Player (.elmulti), Grainer & Single Player Manager"
+description = "Zero-dependency Python CLI & PySide6 GUI sample, .eldrum, Wavefinder wavetable, .elmulti & Grainer manager for Elektron Tonverk."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
 dependencies = []
+keywords = [
+    "elektron",
+    "tonverk",
+    "sample-manager",
+    "wavetable",
+    "multisample",
+    "drum-kit",
+    "hardware-synth",
+    "audio-dsp",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio",
+]
+
+[project.urls]
+Homepage = "https://github.com/wannaplaymusic/tonverk-sample-manager"
+Repository = "https://github.com/wannaplaymusic/tonverk-sample-manager"
+Issues = "https://github.com/wannaplaymusic/tonverk-sample-manager/issues"
 
 [project.optional-dependencies]
 gui = ["PySide6>=6.6"]
+dev = ["ruff>=0.6"]
 
 [project.scripts]
 tonverk-mgr = "tonverk_manager.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"

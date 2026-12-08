@@ -285,19 +285,32 @@ def classify_wavetable(info: WavetableInfo) -> ClassificationDecision:
         folder, reason = _classify_esw_digital(clean_stem)
         return ClassificationDecision(folder, clean_fn, source_tag, reason)
 
-    # Generic fallback for future third-party packs or user wavetables
-    low_name = clean_stem.lower()
-    if any(k in low_name for k in ("analog", "moog", "juno", "jupiter", "prophet", "sh101", "303")):
-        return ClassificationDecision("01-Analog", clean_fn, source_tag, "關鍵字歸類：Analog")
-    if any(k in low_name for k in ("sine", "saw", "square", "tri", "pwm", "basic")):
-        return ClassificationDecision("02-Basics", clean_fn, source_tag, "關鍵字歸類：Basics")
-    if any(k in low_name for k in ("fm", "bell", "metal", "chime", "ring")):
-        return ClassificationDecision("03-FM-Metallic", clean_fn, source_tag, "關鍵字歸類：FM/Metallic")
-    if any(k in low_name for k in ("bass", "growl", "sub", "reese")):
-        return ClassificationDecision("06-Bass-Growl", clean_fn, source_tag, "關鍵字歸類：Bass/Growl")
-    if any(k in low_name for k in ("vocal", "vox", "choir", "formant", "vowel")):
-        return ClassificationDecision("07-Vocal-Formant", clean_fn, source_tag, "關鍵字歸類：Vocal")
-    if any(k in low_name for k in ("lfo",)):
-        return ClassificationDecision("09-Chirp-FX-Mod/2-Utility-LFO", clean_fn, source_tag, "關鍵字歸類：LFO")
+    # Generic fallback for ANY third-party pack (Serum, Vital, Surge, custom wavetables):
+    # inspect full relative path + clean stem so folder names like "Pads/", "Bass/", "Analog/" work!
+    low_ctx = f"{info.rel_path} {clean_stem}".lower()
+    if any(k in low_ctx for k in ("lfo", "modulator")):
+        return ClassificationDecision("09-Chirp-FX-Mod/2-Utility-LFO", clean_fn, source_tag, "Generic: LFO / Mod")
+    if any(k in low_ctx for k in ("analog", "moog", "juno", "jupiter", "prophet", "sh101", "303", "vintage", "warm")):
+        return ClassificationDecision("01-Analog", clean_fn, source_tag, "Generic: Analog")
+    if any(k in low_ctx for k in ("basic", "sine", "saw", "square", "tri", "pwm", "pulse", "classic")):
+        return ClassificationDecision("02-Basics", clean_fn, source_tag, "Generic: Basics")
+    if any(k in low_ctx for k in ("fm", "bell", "metal", "chime", "ring", "gong", "harmo")):
+        return ClassificationDecision("03-FM-Metallic", clean_fn, source_tag, "Generic: FM / Metallic")
+    if any(k in low_ctx for k in ("bass", "growl", "sub", "reese", "wobble", "acid", "dirty")):
+        return ClassificationDecision("06-Bass-Growl", clean_fn, source_tag, "Generic: Bass / Growl")
+    if any(k in low_ctx for k in ("vocal", "vox", "choir", "formant", "vowel", "voice", "talk")):
+        return ClassificationDecision("07-Vocal-Formant", clean_fn, source_tag, "Generic: Vocal / Formant")
+    if any(k in low_ctx for k in ("spectral", "chill", "pad", "ambient", "atmos", "chord", "lead", "pluck", "sweep")):
+        return ClassificationDecision("05-Spectral-Chill", clean_fn, source_tag, "Generic: Spectral / Pad / Lead")
+    if any(k in low_ctx for k in ("piano", "rhodes", "organ", "keys", "clav", "epiano")):
+        return ClassificationDecision("08-Instruments/1-Keys-Bass", clean_fn, source_tag, "Generic: Keys")
+    if any(k in low_ctx for k in ("guitar", "cello", "violin", "string", "harp")):
+        return ClassificationDecision("08-Instruments/2-Strings-Gtr", clean_fn, source_tag, "Generic: Strings / Guitar")
+    if any(k in low_ctx for k in ("brass", "horn", "trumpet", "trombone", "flute", "sax", "clarinet")):
+        return ClassificationDecision("08-Instruments/3-Brass-Winds", clean_fn, source_tag, "Generic: Brass / Winds")
+    if any(k in low_ctx for k in ("marimba", "vibra", "kalimba", "mallet", "world")):
+        return ClassificationDecision("08-Instruments/4-Mallets-World", clean_fn, source_tag, "Generic: Mallets / World")
+    if any(k in low_ctx for k in ("noise", "grain", "chirp", "fx", "glitch", "perc")):
+        return ClassificationDecision("09-Chirp-FX-Mod/1-Chirp-Noise-FX", clean_fn, source_tag, "Generic: FX / Noise")
 
-    return ClassificationDecision("04-Digital-LoFi", clean_fn, source_tag, "預設歸類：Digital")
+    return ClassificationDecision("04-Digital-LoFi", clean_fn, source_tag, "Generic default: Digital")

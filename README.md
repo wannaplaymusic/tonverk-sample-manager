@@ -1,145 +1,201 @@
 # Tonverk Sample Manager
 
-**All-in-one, zero-dependency Python 3.11+ CLI & PySide6 Desktop Manager for the Elektron Tonverk (OS 1.3 – OS 1.5+).**
+🌐 **English** | [繁體中文](README.zh-TW.md)
 
-Built for real hardware SD card workflows with **project reference protection (Ref-Lock)**, **local cold backups**, **JSON migration manifests with one-click rollback**, and automatic **macOS AppleDouble (`._*`) cleanup**.
+[![CI](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
+[![CLI: Zero Dependencies](https://img.shields.io/badge/CLI-zero%20dependencies-brightgreen.svg)](pyproject.toml)
+[![Tonverk OS](https://img.shields.io/badge/Tonverk%20OS-1.3%20%E2%80%93%201.5%2B-E6482E.svg)](#machine-support-matrix)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[English](#features) · [繁體中文說明](#繁體中文說明)
+**A practical, local-first CLI & desktop toolkit for organizing, auditing, repairing, and normalizing Elektron Tonverk SD card libraries—without breaking your existing Projects.**
+
+Built out of real hardware friction (macOS `._*` ghost files, macOS NFD vs. Linux NFC `.elmulti` load errors, 256-frame Serum wavetables, missing `_wt512r` suffixes pitching raw wavetables up two octaves, and hundreds of drum one-shots needing `.eldrum` kits).
+
+> [!WARNING]
+> **SD Card Safety & Warranty Disclaimer**
+> - **Always make a full offline backup of your Tonverk SD card** (especially `User/Projects/`) before running any write operation.
+> - **Always preview with `--dry-run` first.** Although this tool includes `Ref-Lock` project dependency scanning, automatic local cold backups (`./backups/`), and JSON rollback manifests, it is provided **"AS IS"** under the [MIT License](LICENSE) without warranty of any kind.
+> - **Non-Affiliation & Trademarks**: This is an independent community project and is **not affiliated with, endorsed by, or sponsored by** Elektron Music Machines MAV AB or any other hardware/software vendor mentioned for compatibility (Elektron, Tonverk, Wavefinder, Waveswarmer, Digitone, Syntakt, Arturia MiniFreak, Intellijel Shapeshifter, Xfer Serum, Roland, etc.). All trademarks belong to their respective owners. **This repository contains zero commercial audio samples.**
 
 ---
 
-## Features
+## Why This Exists (Before vs. After)
 
-Covers all five major sample-based machines on the **Elektron Tonverk**:
-
-| Tonverk Machine | Module & CLI Commands | What It Does |
+| Hardware Pain Point on Tonverk | Without This Tool | With Tonverk Sample Manager |
 | :--- | :--- | :--- |
-| **Subtracks (Drum Sets)** | `preview`, `inspect-genres`, `build`, `validate`, `clean-sd` + Desktop GUI (`app.py`) | Scans sample packs, filters loops vs. one-shots (4-signal envelope + ACID/SMPL + duration detector), deduplicates by SHA-256, packs into 8-slot `.eldrum` Drum Kits with accurate relative paths, and validates links on SD card. |
-| **Wavefinder / Waveswarmer** | `wt-audit`, `wt-organize`, `wt-rollback` | Validates Tonverk wavetable specs (Mono, power-of-two frames `64..4096`, `2..64` frames), catches missing `_wt512r` suffixes (e.g., Intellijel Shapeshifter Raw 8×512 banks), normalizes 256-frame Serum tables to **64 frames / 48 kHz header (ZERO time-axis SRC) / 32-bit float / stripped `clm ` / per-frame DC offset removal**, and organizes into a Timbre-First numbered tree (`00-User`..`10-Raw-512`) with OLED-friendly short names. |
-| **Multi Player (`.elmulti`)** | `multi-audit`, `multi-fix`, `multi-organize`, `multi-rollback` | Detects **macOS NFD vs. Tonverk Linux NFC Unicode filename mismatches** (e.g., `EÅ` / `EÅ`), risky symbols (`%`), 32-bit float clipping (>1.05), oversized WAVs, and `trim-end` bounds. Safely repairs names & rescales clipped 32-bit float WAVs losslessly to `-1.0 dBFS` **without shifting sample counts or `trim-start`/`trim-end`**, while Ref-Locking instruments referenced by active `User/Projects/*.sst`. |
-| **Grainer** | `grainer-curate` | Reads raw sample libraries **strictly read-only**, DSP-scores candidates (stereo width, 3–18s golden length, low silence ratio, sustained envelope), slices long recordings to their richest highlight segment, and transcodes via `ffmpeg` to **48 kHz / 24-bit PCM / -1.0 dBFS / 8ms anti-click fades** into `User/Single Samples/`. |
-| **Single Player & OS 1.5 Stretcher** | `single-curate` | Populates `1-Drum hits/` (Top Selects, 48 kHz / 16-bit Mono), `2-Tonal/Leads/` (auto-selects C-root patches with `C_` prefix), and `5-Loops/` (BPM & Key prefixed for OS 1.5 Stretcher), normalizes existing `2-Tonal/Basses/` to 48 kHz, and relocates/slices long bass loops—all with cross-directory SHA-256 deduplication. |
+| **Broken `.elmulti` instruments** | macOS decomposes `Å`/`Ä`/`Ö` to NFD on exFAT while `.elmulti` stores NFC → Linux reports *"File not found"* | `multi-audit` / `multi-fix` catches & converts to pure ASCII while **Ref-Locking** active `User/Projects/*.sst` |
+| **32-bit float Auto-Sampler clipping** | Recorded zones peaking > `+6 to +10 dBFS` overload FX sends | Lossless fixed-gain rescale to `-1.0 dBFS` with **exact same sample count** (zero `trim-start`/`trim-end` drift) |
+| **Wavefinder wavetable pitfalls** | 256-frame Serum tables waste 4× disk; 8×512 raw hardware banks without `_wt512r` play **2 octaves too high** | Zero-SRC normalization to **≤64 frames / 48 kHz header / 32-bit float / stripped `clm ` / DC offset removed** + automatic `_wt512r` tagging |
+| **Hundreds of loose drum WAVs** | Manually mapping 8-slot Subtrack kits is tedious; loops sneak into one-shot kits | 4-signal One-Shot vs. Loop filter + SHA-256 dedup → auto-generated `.eldrum` kits + link validator |
+| **macOS exFAT clutter** | Finder leaves hundreds of `._*` AppleDouble ghost files in hardware browsers | Automatic `.DS_Store` removal & `dot_clean -m` (native unlink fallback on Windows/Linux) |
 
 ---
 
-## Safety Guarantees
+## How It Works
 
-- **Project Reference Protection (`Ref-Lock`)**: Scans `/Volumes/TONVERK/User/Projects` (`.sst`) and `Presets` (`.tvpst`) before moving or modifying files so existing tracks never lose samples.
-- **Read-Only Source Libraries**: `grainer-curate` and `single-curate` never mutate your raw sample archive.
-- **Cold Backups & Rollback**: Destructive or in-place operations automatically back up original files to `./backups/` with SHA-256 verification and record manifests in `./output/`.
-- **macOS exFAT Hygiene**: Automatically strips `.DS_Store` and runs `dot_clean -m` to eliminate `._*` ghost files that clutter Elektron hardware browsers.
+```mermaid
+flowchart LR
+    A["Raw Sample Archive (Read-Only)"] --> B["Tonverk Sample Manager\n(Zero-Deps Python 3.11+)"]
+    C["Tonverk SD Card\n/User/Projects & Presets"] -->|Ref-Lock Scan| B
+    B -->|Cold Backup + SHA-256| D["Local ./backups/ & Manifests\n(One-Click Rollback)"]
+    B -->|Subtracks| E["/User/Drum Sets/*.eldrum"]
+    B -->|Wavefinder / Waveswarmer| F["/User/Wavetables/00..10"]
+    B -->|Multi Player| G["/User/Multi-sampled Instruments"]
+    B -->|Grainer / Single / Stretcher| H["/User/Single Samples/0..5"]
+```
 
 ---
 
-## Quick Start
+## Machine Support Matrix
 
-### Requirements
-- **Python 3.11+** (zero external Python dependencies for the CLI!)
-- Optional: **`ffmpeg`** on `PATH` (for `grainer-curate` and `single-curate` 48 kHz high-quality resampling)
-- Optional: **`PySide6`** (only if launching the visual Desktop GUI `app.py`)
+| Tonverk Machine | CLI Support | Desktop GUI (`app.py`) | OS Support | Extra Dependency |
+| :--- | :---: | :---: | :--- | :--- |
+| **Subtracks (Drum Sets `.eldrum`)** | ✅ Full | ✅ Full (Swiss Darkroom UI, 1–8 audition*) | macOS / Windows / Linux | None (`PySide6` LGPLv3 for GUI) |
+| **Wavefinder / Waveswarmer** | ✅ Full | 🗺️ Planned (v0.3) | macOS / Windows / Linux | None (pure Python stdlib) |
+| **Multi Player (`.elmulti`)** | ✅ Full | 🗺️ Planned (v0.3) | macOS / Windows / Linux | None (pure Python stdlib) |
+| **Grainer** | ✅ Full | 🗺️ CLI only | macOS / Windows / Linux | `ffmpeg` (external CLI) |
+| **Single Player & OS 1.5 Stretcher** | ✅ Full | 🗺️ CLI only | macOS / Windows / Linux | `ffmpeg` (external CLI) |
 
-### 1. Setup Configuration
+*\*Desktop GUI is currently Traditional Chinese UI with macOS `afplay` audition (English i18n & cross-platform `QtMultimedia` audition are planned for v0.3).*
+
+---
+
+## 30-Second Zero-Risk Tryout
+
+No SD card plugged in? Try the built-in zero-dependency synthetic sandbox:
+
 ```bash
 git clone https://github.com/wannaplaymusic/tonverk-sample-manager.git
 cd tonverk-sample-manager
-cp config.example.toml config.toml
+python3 run.py demo
 ```
-Edit `config.toml` to match your Tonverk SD card paths (e.g. `/Volumes/TONVERK/...`).
 
-### 2. CLI Commands (Always start with `--dry-run`)
+Ready to connect your real Tonverk SD card? Run read-only setup & diagnostics first (touches zero files on your SD card):
 
 ```bash
-# --- Subtracks Drum Kits (.eldrum) ---
+# 1. Auto-detect mounted Tonverk SD card and create config.toml
+python3 run.py init
+
+# 2. Check Python, config, SD card paths, ffmpeg, and optional GUI
+python3 run.py doctor
+
+# 3. Read-only health checks on your SD card (100% safe)
+python3 run.py multi-audit
+python3 run.py wt-audit
+python3 run.py preview
+```
+
+> **Windows users**: Edit `config.toml` to use your drive letter (e.g. `user_root = "E:/User"`, `source_root = "E:/Samples"`). You can also install the package cleanly with `pip install -e .` and run `tonverk-mgr` anywhere.
+
+---
+
+## Command Reference
+
+### Dry-Run Previews (Read-Only — Always Run First)
+
+```bash
+# Subtracks Drum Kits
 python3 run.py inspect-genres
 python3 run.py preview --genre "Dub Techno" --show-files --show-sample-toml
 python3 run.py build --dry-run
+
+# Wavefinder / Waveswarmer Wavetables
+python3 run.py wt-audit --show-files
+python3 run.py wt-organize --dry-run
+
+# Multi Player (.elmulti)
+python3 run.py multi-audit
+python3 run.py multi-fix --dry-run
+python3 run.py multi-organize --dry-run
+
+# Grainer & Single Player / Stretcher (generic auto-discovery works on any sample library)
+python3 run.py grainer-curate --dry-run
+python3 run.py single-curate --dry-run
+```
+
+### Apply Changes & Rollback (Writes to SD Card After Local Backup)
+
+```bash
+# Generate .eldrum Drum Kits & verify all relative links
 python3 run.py build --save-catalog
 python3 run.py validate
 
-# --- Wavefinder / Waveswarmer Wavetables ---
-python3 run.py wt-audit --show-files
-python3 run.py wt-organize --dry-run
+# Normalize & organize Wavetables (with one-click rollback)
 python3 run.py wt-organize
 python3 run.py wt-rollback --dry-run
 
-# --- Multi Player (.elmulti) ---
-python3 run.py multi-audit
-python3 run.py multi-fix --dry-run
+# Repair broken/clipped Multi Player instruments & organize unreferenced folders
 python3 run.py multi-fix
-python3 run.py multi-organize --dry-run
 python3 run.py multi-organize
 python3 run.py multi-rollback --dry-run
 
-# --- Grainer & Single Player / Stretcher ---
-python3 run.py grainer-curate --dry-run
+# Curate & transcode (48 kHz) Grainer and Single Player / Stretcher samples
 python3 run.py grainer-curate
-python3 run.py single-curate --dry-run
 python3 run.py single-curate
 
-# --- Clean macOS ._* ghost files ---
+# Clean macOS ._* AppleDouble ghost files
 python3 run.py clean-sd
 ```
 
-### 3. Desktop GUI (Optional, requires PySide6)
+### Optional Desktop GUI (Subtracks Drum Kit Workbench)
+
 ```bash
-pip3 install PySide6
+pip install ".[gui]"
 python3 app.py
 # Or double-click `Start Tonverk Sample Manager.command` on macOS
 ```
 
-### 4. Run Unit Tests
+---
+
+## FAQ & Troubleshooting
+
+<details>
+<summary><strong>1. Will this break my existing Tonverk Projects?</strong></summary>
+
+No—commands that move or modify files (`wt-organize`, `multi-fix`, `multi-organize`) first scan `User/Projects/*.sst` and `User/Presets/*.tvpst` to build a **Ref-Lock** whitelist, leaving referenced paths untouched while backing up originals to `./backups/` with rollback manifests in `./output/`. Still, always back up your SD card first.
+</details>
+
+<details>
+<summary><strong>2. Does Wavefinder normalization use sample-rate conversion (SRC)?</strong></summary>
+
+**Never.** Wavetables are phase-indexed by exact sample count per cycle (2048 or 512 samples). Running time-axis SRC breaks cycle boundaries and causes clicks/detuning. `wt-organize` updates only the WAV header to `48000 Hz`, performs endpoint-preserving uniform frame decimation (`round(i * (N-1) / 63)`) without cross-frame averaging, removes per-frame DC offset, and strips `clm ` chunks.
+</details>
+
+<details>
+<summary><strong>3. What if I don't have the same sample packs as the author?</strong></summary>
+
+Both `grainer-curate` and `single-curate` automatically fall back to **Keyword + DSP Auto-Discovery** across your `source_library_root`, and both `wt-organize` and `multi-organize` include generic full-path keyword & musical-role fallbacks.
+</details>
+
+<details>
+<summary><strong>4. Does it work on Windows and Linux?</strong></summary>
+
+Yes—all CLI commands run on macOS, Windows, and Linux with Python 3.11+. On non-macOS systems, `dot_clean` automatically falls back to native Python deletion of `._*` files. `ffmpeg` is only required for `grainer-curate` and `single-curate`.
+</details>
+
+<details>
+<summary><strong>5. Is this free and offline?</strong></summary>
+
+100% free, open-source (MIT License), and completely offline—no telemetry, no accounts, no network calls.
+</details>
+
+---
+
+## Roadmap & Contributing
+
+Planned community-driven milestones (PRs and feedback very welcome — see [CONTRIBUTING.md](CONTRIBUTING.md)):
+
+- **v0.3 GUI Parity & i18n**: English default UI, cross-platform `QtMultimedia` audition, plus dedicated GUI tabs for **Multi Player Audit/Fix** and **Wavefinder Wavetable Normalizer**.
+- **TOML Profile Plugins**: Externalize wavetable/grainer/multisample rules into shareable `profiles/**/*.toml` files so non-programmers can contribute pack rules via PR.
+- **Ecosystem Interoperability**: `SFZ` / `Decent Sampler` → `.elmulti` converter, `Surge XT (.wt)` / `Vital` → Wavefinder converter, and additional `BaseExporter` targets (Octatrack, Digitakt II, Ableton Drum Rack).
+
+Run the test suite:
+
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
----
-
-## Project Structure
-
-```text
-tonverk-sample-manager/
-├── config.example.toml               # Template config (copy to config.toml)
-├── pyproject.toml                    # Zero-dependency Python 3.11+ package spec
-├── run.py                            # Standalone CLI entry point
-├── app.py                            # PySide6 visual desktop app entry point
-├── Start Tonverk Sample Manager.command  # macOS Finder launcher for GUI
-├── src/tonverk_manager/
-│   ├── cli.py                        # Unified CLI for all 5 Tonverk machines
-│   ├── config.py                     # TOML configuration loader
-│   ├── scanner.py / classifier.py / packer.py / audio_meta.py / validator.py
-│   ├── exporters/                    # Tonverk .eldrum TOML exporter
-│   ├── gui/                          # PySide6 desktop GUI
-│   ├── wavetables/                   # Wavefinder spec parser, no-SRC normalizer, Ref-Lock organizer
-│   ├── multisample/                  # .elmulti Unicode/clipping auditor, lossless fixer & organizer
-│   ├── grainer/                      # DSP-scored Grainer curator & 48kHz/24-bit transcoder
-│   └── singles/                      # Single Player & OS 1.5 Stretcher curator + Basses normalizer
-└── tests/                            # 14 unit tests covering every pipeline
-```
-
----
-
-## 繁體中文說明
-
-**Tonverk Sample Manager** 是專為 **Elektron Tonverk（OS 1.3 – OS 1.5+）** 打造的全方位樣本管理系統（CLI 零外部依賴，僅需 Python 3.11+；選配 `ffmpeg` 與 `PySide6` 視窗版）。
-
-### 核心功能總覽
-1. **Subtracks Drum Sets (`.eldrum`)**：四重訊號精準濾除 Loop、SHA-256 去重、依樂風與鼓種自動 8 格分包、產出相對路徑精準的 `.eldrum` 並提供連結健康檢查與視覺化試聽 App。
-2. **Wavefinder / Waveswarmer 波表管理 (`wt-audit` / `wt-organize` / `wt-rollback`)**：
-   - 自動偵測缺 `_wt512r` 後綴的硬體波表（如 Intellijel Shapeshifter Raw 8×512，防止音高錯升兩八度）。
-   - **無 SRC 重採樣**批次正規化為原廠規格（≤64 frames 端點保留均勻抽幀 / 48 kHz Header / 32-bit float Mono / 去 `clm ` chunk & 每幀 DC Offset），並以 Timbre-First 編號分類（`00-User`～`10-Raw-512`）與窄螢幕短檔名淨化。
-3. **Multi Player 多重取樣健檢與修復 (`multi-audit` / `multi-fix` / `multi-organize`)**：
-   - 精準揪出 **macOS NFD vs Tonverk Linux NFC Unicode 編碼斷鏈**（如 `EÅ`）、高風險符號（`%`）、32-bit float 峰值爆表與超大單檔。
-   - 支援**等樣本數 -1.0 dBFS 無損峰值修復**（零破壞 `trim-start`/`trim-end`），並自動掃描 `Projects/*.sst` 執行 **Ref-Lock 防斷鏈保護**。
-4. **Grainer 顆粒素材策展 (`grainer-curate`)**：對原始素材庫保持**唯讀**，依立體聲、黃金 3–18 秒、低靜音占比與平緩包絡進行 DSP 評分精選，轉為 **48 kHz / 24-bit PCM / -1.0 dBFS** 匯入 `User/Single Samples/`。
-5. **Single Player & OS 1.5 Stretcher 策展 (`single-curate`)**：補齊 `1-Drum hits/` 單軌核心鼓、`2-Tonal/Leads/`（自動抓取 C 根音並標註 `C_`）、`5-Loops/`（BPM／調性置頂直通 Stretcher），並標準化既有 `2-Tonal/Basses/`。
-
-### 安全使用步驟
-1. 複製設定範本：`cp config.example.toml config.toml`，依你的 SD 卡實際路徑修改。
-2. 所有指令均建議先加 `--dry-run` 預覽異動清單，再正式執行。
-3. 正式寫入前系統會自動於本機 `./backups/` 建立冷備份並寫入 `./output/*_manifest.json`（支援 `wt-rollback` / `multi-rollback` 一鍵還原），完成後自動執行 macOS `dot_clean -m` 清理 `._*` 幽靈檔。
-
----
-
 ## License
 
-MIT License — see [LICENSE](LICENSE).
+MIT License — see [LICENSE](LICENSE). Optional GUI uses `PySide6` (LGPLv3); optional transcoding invokes your locally installed `ffmpeg` CLI as an external process.
