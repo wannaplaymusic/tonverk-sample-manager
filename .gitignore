@@ -1,0 +1,29 @@
+# Local backups & generated manifests / outputs (may contain commercial audio samples!)
+backups/
+output/
+*.wav
+*.aif
+*.aiff
+*.flac
+*.eldrum
+*.elmulti
+*.tvpst
+
+# Personal local config (copy config.example.toml -> config.toml)
+config.toml
+
+# Python build & cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+
+# macOS & OS artifacts
+.DS_Store
+._*
+Thumbs.db

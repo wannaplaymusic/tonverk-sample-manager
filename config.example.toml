@@ -1,0 +1,170 @@
+# =============================================================================
+# Tonverk Sample Manager — Example Configuration
+# Copy this file to `config.toml` and customize paths for your Tonverk SD card.
+# =============================================================================
+
+[paths]
+# Root folder of your raw/read-only sample library on the Tonverk SD card
+source_root = "/Volumes/TONVERK/Samples"
+# Target output directory for generated .eldrum Drum Kits
+output_dir = "/Volumes/TONVERK/User/Drum Sets"
+# Scan catalog JSON cache
+catalog_file = "./output/catalog.json"
+
+[scan]
+extensions = [".wav"]
+recursive = true
+ignore_hidden = true
+ignore_dirs = ["__MACOSX", ".git", ".Trash"]
+
+[genre]
+# Top-level folders excluded from Drum Kit packing (e.g., pure wavetables, SFX, vocals)
+exclude_folders = [
+    "AMBIENCE",
+    "BASS",
+    "Found Sounds",
+    "GTR",
+    "LOOP",
+    "SFX",
+    "Synths",
+    "VOX",
+    "Wavetables",
+]
+
+# Container folders expanded by their 2nd-level subfolder names
+container_folders = [
+    "Drum Sample",
+]
+
+strip_suffix_words = [
+    "Pack",
+    "Kit",
+    "Vol",
+    "Volume",
+    "Collection",
+    "Bundle",
+    "Series",
+    "Edition",
+    "Samples",
+    "Sample",
+]
+
+[genre.overrides]
+"Drum N Bass" = "Drum and Bass"
+
+[genre.aliases]
+"dub techno" = "Dub Techno"
+"drum n bass" = "Drum and Bass"
+"dnb" = "Drum and Bass"
+"hip hop" = "Hiphop"
+"lofi hiphop" = "LoFi Hiphop"
+"tech house" = "TechHouse"
+
+[audio]
+filter_loops = true
+deduplicate = true
+enable_envelope_analysis = true
+default_max_oneshot_sec = 2.5
+cymbal_max_oneshot_sec = 6.5
+
+[drum_classification]
+check_subfolders = true
+word_boundary = true
+
+[[drum_classification.rules]]
+category = "Kick"
+keywords = ["kick", "kik", "bd", "bassdrum", "bass_drum", "bass-drum", "subkick"]
+
+[[drum_classification.rules]]
+category = "Snare"
+keywords = ["snare", "snr", "sd"]
+
+[[drum_classification.rules]]
+category = "Clap"
+keywords = ["clap", "clp", "handclap"]
+
+[[drum_classification.rules]]
+category = "Hat"
+keywords = ["hihat", "hi-hat", "hi_hat", "hat", "hh", "chh", "ohh", "closedhat", "openhat", "ch", "oh"]
+
+[[drum_classification.rules]]
+category = "Rim"
+keywords = ["rim", "rimshot", "sidestick", "stick"]
+
+[[drum_classification.rules]]
+category = "Tom"
+keywords = ["tom", "toms", "floortom", "racktom", "hitom", "lotom", "midtom"]
+
+[[drum_classification.rules]]
+category = "Cymbal"
+keywords = ["cymbal", "cym", "crash", "ride", "china", "splash"]
+
+[[drum_classification.rules]]
+category = "Shaker"
+keywords = ["shaker", "shk", "tambourine", "tamb", "maraca", "cabasa"]
+
+[[drum_classification.rules]]
+category = "Perc"
+keywords = ["perc", "percussion", "bongo", "conga", "clave", "cowbell", "woodblock", "agogo", "bell", "snap", "click", "zap"]
+
+[packing]
+slots_per_kit = 8
+remainder_policy = "include"
+min_samples_for_partial = 1
+kit_name_template = "{genre} {drum_type}-{index:02d}"
+
+[tonverk]
+file_extension = ".eldrum"
+version = 0
+velocity = 1.0
+strategy = "Forward"
+group_output_by_genre = true
+path_mode = "relative_to_output"
+sample_path_prefix = "../../../Samples"
+overwrite_policy = "backup"
+clean_appledouble = true
+
+slots = [
+    { pitch = 60, key_center = 60.0 },
+    { pitch = 62, key_center = 62.0 },
+    { pitch = 64, key_center = 64.0 },
+    { pitch = 65, key_center = 65.0 },
+    { pitch = 67, key_center = 67.0 },
+    { pitch = 69, key_center = 69.0 },
+    { pitch = 71, key_center = 71.0 },
+    { pitch = 72, key_center = 72.0 },
+]
+
+[wavetables]
+user_root = "/Volumes/TONVERK/User"
+wavetables_dir = "/Volumes/TONVERK/User/Wavetables"
+backup_root = "./backups"
+manifest_file = "./output/wavetables_migration_manifest.json"
+normalize = true
+max_frames = 64
+target_sample_rate = 48000
+include_raw_512 = true
+cleanup_legacy = true
+extra_protected_dirs = []
+
+[multisample]
+user_root = "/Volumes/TONVERK/User"
+multi_dir = "/Volumes/TONVERK/User/Multi-sampled Instruments"
+backup_root = "./backups"
+fix_manifest_file = "./output/multisample_fix_manifest.json"
+migration_manifest_file = "./output/multisample_migration_manifest.json"
+clip_threshold = 1.05
+large_mb_threshold = 128.0
+skip_ref_locked_clip = true
+
+[grainer]
+user_root = "/Volumes/TONVERK/User"
+source_library_root = "/Volumes/TONVERK/Samples"
+single_samples_dir = "/Volumes/TONVERK/User/Single Samples"
+manifest_file = "./output/grainer_curation_manifest.json"
+
+[singles]
+source_library_root = "/Volumes/TONVERK/Samples"
+single_samples_dir = "/Volumes/TONVERK/User/Single Samples"
+backup_root = "./backups"
+manifest_file = "./output/single_player_curation_manifest.json"
