@@ -31,13 +31,15 @@ from tonverk_manager.wav_io import (
 
 class TestWavIoAndOptimizations(unittest.TestCase):
     def test_version_synchronized_and_cli_version_flag(self) -> None:
-        self.assertEqual(__version__, "0.2.0")
+        pyproject_path = Path(__file__).resolve().parents[1] / "pyproject.toml"
+        pyproject_version = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))["project"]["version"]
+        self.assertEqual(__version__, pyproject_version)
         buf = io.StringIO()
         with redirect_stdout(buf):
             with self.assertRaises(SystemExit) as ctx:
                 cli_main(["--version"])
         self.assertEqual(ctx.exception.code, 0)
-        self.assertIn("0.2.0", buf.getvalue())
+        self.assertIn(__version__, buf.getvalue())
 
     def test_parse_wav_meta_handles_malformed_and_extensible_pcm(self) -> None:
         with tempfile.TemporaryDirectory() as td:

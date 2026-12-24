@@ -3,6 +3,17 @@
 All notable changes to **Tonverk Sample Manager** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-24
+
+### Changed
+- **Consolidated WAV I/O (`wav_io.py`)**: Unified WAV header parsing, metadata extraction, and malformed/WAVE_FORMAT_EXTENSIBLE PCM handling into a single shared module.
+- **DSP / MIR & Parallel FFmpeg Optimization**: Faster envelope autocorrelation (periodic loop vs. decay discrimination), adaptive FFmpeg resampling filter, and parallelized FFmpeg transcoding for Grainer & Single Player curation.
+- **Hardened `.elmulti` & Wavetable Edge Cases**: Safer `.elmulti` reference rewriting with quotes/backslashes, case-insensitive unique path resolution preserving `_wt512r` suffixes, and cleaner multisample rollback directory pruning.
+- **GUI & Codebase Hardening**: Improved PySide6 audio playback and main window stability (`gui/audio.py`, `gui/main_window.py`), removed dead code, and synchronized CLI `--version` with package metadata.
+
+### Added
+- **Unit Test Coverage**: Added `tests/test_wav_io_and_optimizations.py` (25 tests total passing across WAV I/O, DSP/MIR, wavetables, multisamples, grainer, singles, and full SD card ghost-file cleaner).
+
 ## [0.2.0] - 2026-12-08
 
 ### Added
