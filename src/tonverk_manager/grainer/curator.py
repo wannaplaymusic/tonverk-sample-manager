@@ -6,19 +6,26 @@ Exports curated, normalized samples into `/Volumes/TONVERK/User/Single Samples/`
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import os
 import re
 import shutil
-import struct
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from ..validator import clean_appledouble_files
+from ..wav_io import (
+    build_ffmpeg_resample_filter,
+    clean_ascii_stem,
+    cleanup_sd_hygiene,
+    decode_pcm_bytes,
+    parse_wav_meta,
+    quick_audio_sha256,
+    resolve_unique_rel_path,
+)
 
 TARGET_SAMPLE_RATE: int = 48000
 TARGET_PEAK_DBFS: float = -1.0
@@ -183,15 +190,7 @@ class GrainerCurateResult:
 
 def sanitize_grainer_filename(raw_stem: str, *, max_len: int = 28) -> str:
     """Create a clean, pure ASCII, Tonverk OLED-friendly filename."""
-    s = raw_stem.encode("ascii", "ignore").decode("ascii")
-    s = re.sub(r"[*?!'\"&+#%@()\[\]:<>|/\\]", " ", s)
-    s = s.replace("_", " ").replace("-", " ")
-    s = re.sub(r"\s+", " ", s).strip()
-    if not s:
-        s = "GrainerSample"
-    if len(s) > max_len:
-        s = s[:max_len].rstrip()
-    return f"{s}.wav"
+    return f"{clean_ascii_stem(raw_stem, max_len=max_len, default='GrainerSample')}.wav"
 
 
 def _analyze_wav_for_grainer(
@@ -204,73 +203,35 @@ def _analyze_wav_for_grainer(
 
     Returns (channels, sample_rate, bps, dur_sec, active_ratio, crest_factor, slice_start, slice_dur).
     """
+    meta = parse_wav_meta(path)
+    if meta is None or meta.channels not in (1, 2) or meta.sample_rate <= 0:
+        return None
+    dur_sec = meta.duration_sec
+    if dur_sec is None or dur_sec <= 0.05:
+        return None
+
+    total_frames = meta.total_frames
+    n_probes = 8
+    block_f = min(256, total_frames)
+    block_rms: list[float] = []
+    global_peak = 0.0
+
     try:
         with path.open("rb") as f:
-            riff = f.read(12)
-            if len(riff) < 12 or riff[:4] != b"RIFF" or riff[8:12] != b"WAVE":
-                return None
-            afmt = ch = sr = ba = bps = 0
-            subfmt: int | None = None
-            data_off = data_sz = 0
-            while True:
-                h = f.read(8)
-                if len(h) < 8:
-                    break
-                cid = h[:4]
-                csz = struct.unpack("<I", h[4:8])[0]
-                if cid == b"fmt ":
-                    body = f.read(csz)
-                    if len(body) >= 16:
-                        afmt, ch, sr, _br, ba, bps = struct.unpack("<HHIIHH", body[:16])
-                        if afmt == 65534 and len(body) >= 40:
-                            subfmt = struct.unpack("<H", body[24:26])[0]
-                elif cid == b"data":
-                    data_off = f.tell()
-                    data_sz = csz
-                    break
-                else:
-                    f.seek(csz + (csz % 2), 1)
-
-            if ba <= 0 or sr <= 0 or data_sz <= 0 or ch not in (1, 2):
-                return None
-            total_frames = data_sz // ba
-            dur_sec = total_frames / sr
-            if dur_sec <= 0.05:
-                return None
-
-            is_float = (afmt == 3) or (afmt == 65534 and subfmt == 3)
-            # Probe 8 evenly spaced short windows (256 frames each) across the file for fast SD scanning
-            n_probes = 8
-            block_f = min(256, total_frames)
-            block_rms: list[float] = []
-            global_peak = 0.0
-
             for k in range(n_probes):
                 pos = int((total_frames - block_f) * k / max(1, n_probes - 1))
-                f.seek(data_off + pos * ba)
-                raw = f.read(block_f * ba)
-                if len(raw) < ba:
+                f.seek(meta.data_offset + pos * meta.block_align)
+                raw = f.read(block_f * meta.block_align)
+                if len(raw) < meta.block_align:
                     continue
-                vals: list[float] = []
-                if is_float and bps == 32:
-                    n = len(raw) // 4
-                    vals = [v if math.isfinite(v) else 0.0 for v in struct.unpack(f"<{n}f", raw[: n * 4])]
-                elif bps == 16:
-                    n = len(raw) // 2
-                    vals = [v / 32768.0 for v in struct.unpack(f"<{n}h", raw[: n * 2])]
-                elif bps == 24:
-                    mv = memoryview(raw)
-                    for i in range(0, len(raw) - 2, 3):
-                        v = mv[i] | (mv[i + 1] << 8) | (mv[i + 2] << 16)
-                        if v & 0x800000:
-                            v -= 0x1000000
-                        vals.append(v / 8388608.0)
-                elif bps == 32:
-                    n = len(raw) // 4
-                    vals = [v / 2147483648.0 for v in struct.unpack(f"<{n}i", raw[: n * 4])]
-                else:
+                vals = decode_pcm_bytes(
+                    raw,
+                    bits_per_sample=meta.bits_per_sample,
+                    is_float=meta.is_float32,
+                    channels=meta.channels,
+                )
+                if vals is None:
                     return None
-
                 if not vals:
                     continue
                 sq = 0.0
@@ -280,35 +241,44 @@ def _analyze_wav_for_grainer(
                         global_peak = av
                     sq += v * v
                 block_rms.append(math.sqrt(sq / len(vals)))
-
-            if not block_rms or global_peak < 1e-4:
-                return None
-
-            # Threshold -50 dBFS ~= 0.00316
-            active_blocks = sum(1 for r in block_rms if r >= 0.00316)
-            active_ratio = active_blocks / len(block_rms)
-            mean_rms = sum(block_rms) / len(block_rms)
-            crest = global_peak / max(mean_rms, 1e-5)
-
-            # Find best highlight window if file exceeds max_sec
-            if dur_sec > max_sec:
-                win_blocks = max(2, int(round(n_probes * (slice_sec / dur_sec))))
-                best_idx = 0
-                best_energy = -1.0
-                for i in range(0, max(1, len(block_rms) - win_blocks + 1)):
-                    e = sum(block_rms[i : i + win_blocks])
-                    if e > best_energy:
-                        best_energy = e
-                        best_idx = i
-                slice_start = max(0.0, (best_idx / n_probes) * dur_sec)
-                slice_dur = min(slice_sec, dur_sec - slice_start)
-            else:
-                slice_start = 0.0
-                slice_dur = dur_sec
-
-            return ch, sr, bps, dur_sec, active_ratio, crest, slice_start, slice_dur
     except OSError:
         return None
+
+    if not block_rms or global_peak < 1e-4:
+        return None
+
+    # Threshold -50 dBFS ~= 0.00316
+    active_blocks = sum(1 for r in block_rms if r >= 0.00316)
+    active_ratio = active_blocks / len(block_rms)
+    mean_rms = sum(block_rms) / len(block_rms)
+    crest = global_peak / max(mean_rms, 1e-5)
+
+    # Find best highlight window if file exceeds max_sec
+    if dur_sec > max_sec:
+        win_blocks = max(2, int(round(n_probes * (slice_sec / dur_sec))))
+        best_idx = 0
+        best_energy = -1.0
+        for i in range(0, max(1, len(block_rms) - win_blocks + 1)):
+            e = sum(block_rms[i : i + win_blocks])
+            if e > best_energy:
+                best_energy = e
+                best_idx = i
+        slice_start = max(0.0, (best_idx / n_probes) * dur_sec)
+        slice_dur = min(slice_sec, dur_sec - slice_start)
+    else:
+        slice_start = 0.0
+        slice_dur = dur_sec
+
+    return (
+        meta.channels,
+        meta.sample_rate,
+        meta.bits_per_sample,
+        dur_sec,
+        active_ratio,
+        crest,
+        slice_start,
+        slice_dur,
+    )
 
 
 def _score_candidate(
@@ -333,19 +303,6 @@ def _score_candidate(
     else:
         score += 2.0 / max(1.5, min(crest, 20.0))
     return round(score, 4)
-
-
-def _quick_audio_sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        # Hash file size + first/middle/last 64KB for fast dedup across large libraries
-        sz = path.stat().st_size
-        h.update(str(sz).encode())
-        h.update(f.read(65536))
-        if sz > 131072:
-            f.seek(sz // 2)
-            h.update(f.read(65536))
-    return h.hexdigest()[:24]
 
 
 def _generic_grainer_target(rel_path_low: str, ch: int, dur: float, crest: float) -> str | None:
@@ -487,25 +444,15 @@ def plan_grainer_curation(
 
         accepted = 0
         for c in chosen:
-            h = _quick_audio_sha256(c.src_path)
+            h = quick_audio_sha256(c.src_path)
             if h in seen_hashes:
                 plan.duplicates_skipped += 1
                 continue
             seen_hashes.add(h)
             c.sha256 = h
 
-            # Resolve unique destination filename within target_rel_dir
-            fn = c.clean_filename
-            cand_rel = f"{bucket.target_rel_dir}/{fn}"
-            if cand_rel.lower() in used_dst_lower:
-                stem = Path(fn).stem
-                n = 2
-                while f"{bucket.target_rel_dir}/{stem} {n}.wav".lower() in used_dst_lower:
-                    n += 1
-                fn = f"{stem} {n}.wav"
-                cand_rel = f"{bucket.target_rel_dir}/{fn}"
-            used_dst_lower.add(cand_rel.lower())
-            c.clean_filename = fn
+            dst_rel = resolve_unique_rel_path(bucket.target_rel_dir, c.clean_filename, used_dst_lower)
+            c.clean_filename = Path(dst_rel).name
             plan.selected.append(c)
             accepted += 1
 
@@ -567,23 +514,14 @@ def plan_grainer_curation(
             plan.bucket_scanned[target_dir] = len(cands)
             accepted = 0
             for c in cands[: quotas[target_dir]]:
-                h = _quick_audio_sha256(c.src_path)
+                h = quick_audio_sha256(c.src_path)
                 if h in seen_hashes:
                     plan.duplicates_skipped += 1
                     continue
                 seen_hashes.add(h)
                 c.sha256 = h
-                fn = c.clean_filename
-                cand_rel = f"{target_dir}/{fn}"
-                if cand_rel.lower() in used_dst_lower:
-                    stem = Path(fn).stem
-                    n = 2
-                    while f"{target_dir}/{stem} {n}.wav".lower() in used_dst_lower:
-                        n += 1
-                    fn = f"{stem} {n}.wav"
-                    cand_rel = f"{target_dir}/{fn}"
-                used_dst_lower.add(cand_rel.lower())
-                c.clean_filename = fn
+                dst_rel = resolve_unique_rel_path(target_dir, c.clean_filename, used_dst_lower)
+                c.clean_filename = Path(dst_rel).name
                 plan.selected.append(c)
                 accepted += 1
             plan.bucket_selected[target_dir] = accepted
@@ -639,13 +577,15 @@ def _transcode_grainer_sample(cand: GrainerCandidate, dst_path: Path) -> bool:
         if -60.0 < max_db < 30.0:
             gain_db = TARGET_PEAK_DBFS - max_db
 
-    # Pass 2: high-quality 48kHz swresample, 24-bit PCM, -1.0 dBFS peak normalize, 8ms fade-in/out
+    # Pass 2: mastering-grade 48kHz resample (soxr when available, else high-tap swr),
+    # 24-bit PCM, -1.0 dBFS peak normalize, 8ms fade-in/out
     fade_d = 0.008
     fade_out_st = max(0.1, cand.slice_dur_sec - fade_d)
+    resamp = build_ffmpeg_resample_filter(TARGET_SAMPLE_RATE, codec="pcm_s24le", ffmpeg_bin=ffmpeg)
     afilter = (
         f"silenceremove=start_periods=1:start_threshold=-60dB:stop_periods=-1:stop_duration=0.35:stop_threshold=-60dB,"
         f"volume={gain_db:.2f}dB,"
-        f"aresample={TARGET_SAMPLE_RATE}:filter_size=64:phase_shift=10:cutoff=0.98,"
+        f"{resamp},"
         f"afade=t=in:st=0:d={fade_d},"
         f"areverse,afade=t=in:st=0:d={fade_d},areverse"
     )
@@ -681,7 +621,7 @@ def _transcode_grainer_sample(cand: GrainerCandidate, dst_path: Path) -> bool:
         # Safe fallback without silenceremove in case entire tail was below -60dB
         afilter_fb = (
             f"volume={gain_db:.2f}dB,"
-            f"aresample={TARGET_SAMPLE_RATE}:filter_size=64:phase_shift=10:cutoff=0.98,"
+            f"{resamp},"
             f"afade=t=in:st=0:d={fade_d},"
             f"afade=t=out:st={fade_out_st:.3f}:d={fade_d}"
         )
@@ -748,9 +688,18 @@ def curate_grainer_library(
     total_bytes = 0
     entries: list[dict[str, object]] = []
 
-    for cand in plan.selected:
+    def _job(cand: GrainerCandidate) -> tuple[GrainerCandidate, Path, bool]:
         dst = ss_root / cand.target_rel_dir / cand.clean_filename
-        ok = _transcode_grainer_sample(cand, dst)
+        return cand, dst, _transcode_grainer_sample(cand, dst)
+
+    workers = max(1, min(4, os.cpu_count() or 2))
+    if len(plan.selected) > 1 and workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            job_results = list(pool.map(_job, plan.selected))
+    else:
+        job_results = [_job(c) for c in plan.selected]
+
+    for cand, dst, ok in job_results:
         if ok:
             sz = dst.stat().st_size
             written += 1
@@ -772,15 +721,7 @@ def curate_grainer_library(
             failed += 1
 
     # Remove any .DS_Store and AppleDouble files inside Single Samples
-    for ds in list(ss_root.rglob(".DS_Store")):
-        if ds.is_file():
-            try:
-                ds.unlink()
-            except OSError:
-                pass
-    clean_msg = "略過 macOS 幽靈檔清理"
-    if clean_sd:
-        _ok, clean_msg = clean_appledouble_files(ss_root)
+    _removed_ds, clean_msg = cleanup_sd_hygiene(ss_root, clean_appledouble=clean_sd)
 
     mpath = manifest_path.expanduser().resolve()
     mpath.parent.mkdir(parents=True, exist_ok=True)

@@ -31,10 +31,9 @@ def _write_extensible_float32_stereo(path: Path, frames: int, peak: float = 0.5)
         vals.append(s)
         vals.append(s * 0.9)
     data = struct.pack(f"<{len(vals)}f", *vals)
-    # 40-byte WAVE_FORMAT_EXTENSIBLE fmt chunk (subformat GUID = IEEE_FLOAT = 3)
+    # 40-byte WAVE_FORMAT_EXTENSIBLE fmt chunk (subformat GUID = IEEE_FLOAT = 3):
+    # 16 standard + 2 cbSize(22) + 2 validBits(32) + 4 chMask(3) + 16 GUID
     guid = struct.pack("<HHI8s", 3, 0, 0x00100000, b"\x80\x00\x00\xaa\x00\x38\x9b\x71")
-    fmt_body = struct.pack("<HHIIHHHHHI", 65534, 2, 48000, 48000 * 8, 8, 32, 22, 32, 3, 0)[:24]
-    # Exact 40 bytes: 16 standard + 2 cbSize(22) + 2 validBits(32) + 4 chMask(3) + 16 GUID
     fmt_body = struct.pack("<HHIIHHHHI", 65534, 2, 48000, 48000 * 8, 8, 32, 22, 32, 3) + guid
     fmt_chunk = struct.pack("<4sI", b"fmt ", len(fmt_body)) + fmt_body
     data_chunk = struct.pack("<4sI", b"data", len(data)) + data

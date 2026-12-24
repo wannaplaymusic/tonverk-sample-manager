@@ -6,18 +6,24 @@ Cross-directory SHA-256 deduplication across all of `/Volumes/TONVERK/User/Singl
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
 import shutil
-import struct
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from ..validator import clean_appledouble_files
+from ..wav_io import (
+    build_ffmpeg_resample_filter,
+    clean_ascii_stem,
+    cleanup_sd_hygiene,
+    parse_wav_meta,
+    quick_audio_sha256,
+    resolve_unique_rel_path,
+)
 
 TARGET_SAMPLE_RATE: int = 48000
 TARGET_PEAK_DBFS: float = -1.0
@@ -25,10 +31,6 @@ MAX_ACID_LOOP_SEC: float = 16.0
 ACID_SLICE_SEC: float = 8.0
 
 _BPM_RE = re.compile(r"(?:^|[_\-\s])(7[0-9]|8[0-9]|9[0-9]|1[0-8][0-9])(?:[_\-\s]|bpm|$)", re.IGNORECASE)
-_KEY_RE = re.compile(
-    r"(?:^|[_\-\s])([A-G][#b]?(?:min|maj|m)?)(?:[_\-\s]|$)",
-    re.IGNORECASE,
-)
 _ROOT_C_RE = re.compile(r"(?:[_\-\s])(C[1-4])(?:[_\-\s\.]|$)")
 
 
@@ -68,54 +70,10 @@ class SingleCurateResult:
 
 def _quick_wav_meta(path: Path) -> tuple[int, int, int, float] | None:
     """Read (channels, sample_rate, bits_per_sample, duration_sec) from WAV header."""
-    try:
-        with path.open("rb") as f:
-            r = f.read(12)
-            if len(r) < 12 or r[:4] != b"RIFF" or r[8:12] != b"WAVE":
-                return None
-            ch = sr = ba = bps = 0
-            dsz = 0
-            while True:
-                h = f.read(8)
-                if len(h) < 8:
-                    break
-                cid, csz = h[:4], struct.unpack("<I", h[4:8])[0]
-                if cid == b"fmt ":
-                    b = f.read(csz)
-                    if len(b) >= 16:
-                        _, ch, sr, _, ba, bps = struct.unpack("<HHIIHH", b[:16])
-                elif cid == b"data":
-                    dsz = csz
-                    break
-                else:
-                    f.seek(csz + (csz % 2), 1)
-            if ba <= 0 or sr <= 0 or dsz <= 0:
-                return None
-            return ch, sr, bps, (dsz / ba / sr)
-    except OSError:
+    meta = parse_wav_meta(path)
+    if meta is None or meta.sample_rate <= 0 or meta.duration_sec is None:
         return None
-
-
-def _quick_sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    sz = path.stat().st_size
-    h.update(str(sz).encode())
-    with path.open("rb") as f:
-        h.update(f.read(65536))
-        if sz > 131072:
-            f.seek(sz // 2)
-            h.update(f.read(65536))
-    return h.hexdigest()[:24]
-
-
-def _clean_ascii(text: str, *, max_len: int = 26) -> str:
-    s = text.encode("ascii", "ignore").decode("ascii")
-    s = re.sub(r"[*?!'\"&+#%@()\[\]:<>|/\\]", " ", s)
-    s = s.replace("_", " ").replace("-", " ")
-    s = re.sub(r"\s+", " ", s).strip()
-    if len(s) > max_len:
-        s = s[:max_len].rstrip()
-    return s or "Sample"
+    return meta.channels, meta.sample_rate, meta.bits_per_sample, meta.duration_sec
 
 
 def format_loop_filename(raw_path: Path, *, fallback_prefix: str = "") -> str:
@@ -140,9 +98,9 @@ def format_loop_filename(raw_path: Path, *, fallback_prefix: str = "") -> str:
         core = re.sub(rf"\b{re.escape(bpm)}\b", "", core)
     if key:
         core = re.sub(rf"\b{re.escape(key)}(?:min|maj)?\b", "", core, flags=re.IGNORECASE)
-    core_clean = _clean_ascii(core, max_len=20)
+    core_clean = clean_ascii_stem(core, max_len=20)
     if not core_clean or core_clean == "Sample":
-        core_clean = _clean_ascii(raw_path.stem, max_len=20)
+        core_clean = clean_ascii_stem(raw_path.stem, max_len=20)
 
     parts = [p for p in (bpm, key, fallback_prefix, core_clean) if p]
     name = "_".join(parts[:2]) + (" " + " ".join(parts[2:]) if len(parts) > 2 else "")
@@ -150,21 +108,6 @@ def format_loop_filename(raw_path: Path, *, fallback_prefix: str = "") -> str:
     if len(name) > 28:
         name = name[:28].rstrip()
     return f"{name}.wav"
-
-
-def _unique_rel_path(folder: str, filename: str, used_lower: set[str]) -> str:
-    cand = f"{folder}/{filename}"
-    if cand.lower() not in used_lower:
-        used_lower.add(cand.lower())
-        return cand
-    stem = Path(filename).stem
-    idx = 2
-    while True:
-        alt = f"{folder}/{stem} {idx}.wav"
-        if alt.lower() not in used_lower:
-            used_lower.add(alt.lower())
-            return alt
-        idx += 1
 
 
 def plan_single_player_curation(
@@ -203,7 +146,7 @@ def plan_single_player_curation(
                 continue
             rel = p.relative_to(ss).as_posix()
             used_lower.add(rel.lower())
-            seen_hashes.add(_quick_sha256(p))
+            seen_hashes.add(quick_audio_sha256(p))
 
     def _add(
         src: Path,
@@ -217,12 +160,12 @@ def plan_single_player_curation(
         dedup: bool = True,
     ) -> bool:
         if dedup:
-            h = _quick_sha256(src)
+            h = quick_audio_sha256(src)
             if h in seen_hashes:
                 plan.duplicates_skipped += 1
                 return False
             seen_hashes.add(h)
-        dst_rel = _unique_rel_path(folder, filename, used_lower)
+        dst_rel = resolve_unique_rel_path(folder, filename, used_lower)
         plan.items.append(
             SinglePlanItem(
                 src_path=src,
@@ -259,7 +202,7 @@ def plan_single_player_curation(
                 meta = _quick_wav_meta(p)
                 if not meta:
                     continue
-                fn = f"{_clean_ascii(p.stem, max_len=28)}.wav"
+                fn = f"{clean_ascii_stem(p.stem, max_len=28)}.wav"
                 _add(p, f"2-Tonal/Basses/{sub_name}", fn, mode, meta, source_tag="User/Basses", dedup=False)
 
         for loop_sub in ("4-Loops", "Acid Bass Loops"):
@@ -274,7 +217,7 @@ def plan_single_player_curation(
                 if not meta:
                     continue
                 sl = ACID_SLICE_SEC if meta[3] > MAX_ACID_LOOP_SEC else None
-                fn = f"{_clean_ascii(p.stem, max_len=26)}.wav"
+                fn = f"{clean_ascii_stem(p.stem, max_len=26)}.wav"
                 _add(
                     p,
                     "5-Loops/3-Bass-Acid",
@@ -342,7 +285,7 @@ def plan_single_player_curation(
                     tag, p, meta = lst[cursors[t]]
                     cursors[t] += 1
                     progressed = True
-                    clean = _clean_ascii(f"{tag} {p.stem}", max_len=24)
+                    clean = clean_ascii_stem(f"{tag} {p.stem}", max_len=24)
                     if _add(p, target_dir, f"{clean}.wav", "drum_mono16", meta, source_tag=tag):
                         added += 1
             if not progressed:
@@ -373,7 +316,7 @@ def plan_single_player_curation(
             if pick:
                 meta = _quick_wav_meta(pick)
                 if meta:
-                    cname = _clean_ascii(f"SH101 {pdir.name}", max_len=22)
+                    cname = clean_ascii_stem(f"SH101 {pdir.name}", max_len=22)
                     prefix = "C_" if _ROOT_C_RE.search(pick.name) else ""
                     _add(pick, "2-Tonal/Leads", f"{prefix}{cname}.wav", "lead_24", meta, source_tag="SH101")
 
@@ -393,7 +336,7 @@ def plan_single_player_curation(
             if pick:
                 meta = _quick_wav_meta(pick)
                 if meta:
-                    cname = _clean_ascii(f"303 {pdir.name}", max_len=22)
+                    cname = clean_ascii_stem(f"303 {pdir.name}", max_len=22)
                     prefix = "C_" if _ROOT_C_RE.search(pick.name) else ""
                     _add(pick, "2-Tonal/Leads", f"{prefix}{cname}.wav", "lead_24", meta, source_tag="Acid")
 
@@ -409,7 +352,7 @@ def plan_single_player_curation(
             meta = _quick_wav_meta(p)
             if not meta or not (0.6 <= meta[3] <= 6.5):
                 continue
-            cname = _clean_ascii(p.stem, max_len=24)
+            cname = clean_ascii_stem(p.stem, max_len=24)
             if _add(p, "2-Tonal/Leads", f"{cname}.wav", "lead_24", meta, source_tag="AYN LEAD"):
                 added_ayn += 1
 
@@ -461,7 +404,7 @@ def plan_single_player_curation(
             meta = _quick_wav_meta(p)
             if not meta or not (1.0 <= meta[3] <= 12.0):
                 continue
-            cname = _clean_ascii(f"909 {p.stem.replace('WholeBeats_909Loops_', '')}", max_len=24)
+            cname = clean_ascii_stem(f"909 {p.stem.replace('WholeBeats_909Loops_', '')}", max_len=24)
             if _add(p, "5-Loops/2-Drum-Machines", f"{cname}.wav", "loop_16", meta, source_tag="909 Loop"):
                 added += 1
 
@@ -476,7 +419,7 @@ def plan_single_player_curation(
             meta = _quick_wav_meta(p)
             if not meta or not (1.0 <= meta[3] <= 12.0):
                 continue
-            cname = _clean_ascii(f"CR78 {p.stem.replace('_CR78', '')}", max_len=24)
+            cname = clean_ascii_stem(f"CR78 {p.stem.replace('_CR78', '')}", max_len=24)
             if _add(p, "5-Loops/2-Drum-Machines", f"{cname}.wav", "loop_16", meta, source_tag="CR78 Loop"):
                 added += 1
 
@@ -567,7 +510,7 @@ def plan_single_player_curation(
                 elif any(k in rel_low for k in ("hat", "hh", "ride", "cym", "perc", "shaker")):
                     tdir = "1-Drum hits/3-Hat-Perc"
                 if tdir and g_counts.get(tdir, 0) < g_limits[tdir]:
-                    fn = f"{_clean_ascii(p.stem, max_len=24)}.wav"
+                    fn = f"{clean_ascii_stem(p.stem, max_len=24)}.wav"
                     if _add(p, tdir, fn, "drum_mono16", meta, source_tag="generic"):
                         g_counts[tdir] = g_counts.get(tdir, 0) + 1
                     continue
@@ -579,7 +522,7 @@ def plan_single_player_curation(
                 tdir = "2-Tonal/Leads"
                 if g_counts.get(tdir, 0) < g_limits[tdir]:
                     prefix = "C_" if _ROOT_C_RE.search(p.name) else ""
-                    fn = f"{prefix}{_clean_ascii(p.stem, max_len=22)}.wav"
+                    fn = f"{prefix}{clean_ascii_stem(p.stem, max_len=22)}.wav"
                     if _add(p, tdir, fn, "lead_24", meta, source_tag="generic"):
                         g_counts[tdir] = g_counts.get(tdir, 0) + 1
 
@@ -641,10 +584,9 @@ def _transcode_single_sample(item: SinglePlanItem, dst_path: Path) -> bool:
             gain_db = TARGET_PEAK_DBFS - mv
 
     # Build Pass 2 filter:
-    # - Loops: NEVER trim start/end silence (preserves exact bar length for Stretcher!), add tiny 3ms anti-click fades if sliced
-    # - One-shots: remove DC offset (highpass=f=10), trim dead silence, 2ms fade-out anti-click
-    dither = ":dither_method=triangular" if codec == "pcm_s16le" else ""
-    resamp = f"aresample={TARGET_SAMPLE_RATE}:filter_size=64:phase_shift=10:cutoff=0.98{dither}"
+    # - Loops: NEVER trim start/end silence (preserves exact bar length for Stretcher!), add tiny anti-click fades if sliced
+    # - One-shots: remove DC offset (highpass=f=10), trim dead silence, 4ms fade-out anti-click
+    resamp = build_ffmpeg_resample_filter(TARGET_SAMPLE_RATE, codec=codec, ffmpeg_bin=ffmpeg)
 
     if is_loop:
         f_parts = [f"highpass=f=10", f"volume={gain_db:.2f}dB", resamp]
@@ -748,16 +690,25 @@ def curate_single_player_library(
             dst_b.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(p, dst_b)
 
-    # 2. Transcode & write all planned items
+    # 2. Transcode & write all planned items (parallel FFmpeg workers, deterministic manifest order)
     written = 0
     failed = 0
     total_bytes = 0
     entries: list[dict[str, object]] = []
     in_place_replaces: set[Path] = set()
 
-    for item in plan.items:
+    def _job(item: SinglePlanItem) -> tuple[SinglePlanItem, Path, bool]:
         dst = ss_root / item.dst_rel_path
-        ok = _transcode_single_sample(item, dst)
+        return item, dst, _transcode_single_sample(item, dst)
+
+    workers = max(1, min(4, os.cpu_count() or 2))
+    if len(plan.items) > 1 and workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            job_results = list(pool.map(_job, plan.items))
+    else:
+        job_results = [_job(it) for it in plan.items]
+
+    for item, dst, ok in job_results:
         if ok:
             sz = dst.stat().st_size
             written += 1
@@ -802,15 +753,7 @@ def curate_single_player_library(
                 shutil.rmtree(old_loop_dir)
 
     # 4. SD Hygiene
-    for ds in list(ss_root.rglob(".DS_Store")):
-        if ds.is_file():
-            try:
-                ds.unlink()
-            except OSError:
-                pass
-    clean_msg = "略過 macOS 幽靈檔清理"
-    if clean_sd:
-        _ok, clean_msg = clean_appledouble_files(ss_root)
+    _removed_ds, clean_msg = cleanup_sd_hygiene(ss_root, clean_appledouble=clean_sd)
 
     # 5. Write manifest
     mpath = manifest_path.expanduser().resolve()

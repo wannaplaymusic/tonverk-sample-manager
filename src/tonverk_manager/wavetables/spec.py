@@ -12,6 +12,8 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..wav_io import decode_pcm_bytes, parse_wav_meta
+
 # Elektron Tonverk Wavefinder & OS 1.5 Waveswarmer specifications
 # Verified against official Elektron manual & all 75 factory wavetables.
 VALID_FRAME_SIZES: tuple[int, ...] = (64, 128, 256, 512, 1024, 2048, 4096)
@@ -62,73 +64,21 @@ class WavetableInfo:
 
 def parse_wav_header(path: Path) -> WavHeader | None:
     """Parse RIFF/WAVE header, data offset/size, and metadata chunks without loading full PCM."""
-    try:
-        with path.open("rb") as f:
-            riff = f.read(12)
-            if len(riff) < 12 or riff[:4] != b"RIFF" or riff[8:12] != b"WAVE":
-                return None
-
-            audio_fmt = 0
-            channels = 0
-            sample_rate = 0
-            bits_per_sample = 0
-            block_align = 0
-            data_offset = 0
-            data_size = 0
-            chunks: list[str] = []
-            clm_text: str | None = None
-
-            while True:
-                hdr = f.read(8)
-                if len(hdr) < 8:
-                    break
-                cid = hdr[:4].decode("latin1", errors="replace")
-                csz = struct.unpack("<I", hdr[4:8])[0]
-                if cid == "fmt ":
-                    body = f.read(csz)
-                    if len(body) >= 16:
-                        (
-                            audio_fmt,
-                            channels,
-                            sample_rate,
-                            _byte_rate,
-                            block_align,
-                            bits_per_sample,
-                        ) = struct.unpack("<HHIIHH", body[:16])
-                elif cid == "data":
-                    data_offset = f.tell()
-                    data_size = csz
-                    f.seek(csz, 1)
-                else:
-                    chunks.append(cid)
-                    if cid == "clm ":
-                        raw = f.read(min(csz, 256))
-                        if csz > 256:
-                            f.seek(csz - 256, 1)
-                        clm_text = raw.decode("latin1", errors="replace").strip("\x00 ")
-                    else:
-                        f.seek(csz, 1)
-                if csz % 2 == 1:
-                    f.seek(1, 1)
-
-            if block_align <= 0 or data_size <= 0:
-                return None
-
-            total_samples = data_size // block_align
-            return WavHeader(
-                audio_fmt=audio_fmt,
-                channels=channels,
-                sample_rate=sample_rate,
-                bits_per_sample=bits_per_sample,
-                block_align=block_align,
-                total_samples=total_samples,
-                data_offset=data_offset,
-                data_size=data_size,
-                chunks=tuple(chunks),
-                clm_text=clm_text,
-            )
-    except OSError:
+    meta = parse_wav_meta(path)
+    if meta is None:
         return None
+    return WavHeader(
+        audio_fmt=meta.audio_fmt,
+        channels=meta.channels,
+        sample_rate=meta.sample_rate,
+        bits_per_sample=meta.bits_per_sample,
+        block_align=meta.block_align,
+        total_samples=meta.total_frames,
+        data_offset=meta.data_offset,
+        data_size=meta.data_size,
+        chunks=meta.chunks,
+        clm_text=meta.clm_text,
+    )
 
 
 def read_mono_float_samples(path: Path, header: WavHeader | None = None) -> list[float]:
@@ -143,29 +93,22 @@ def read_mono_float_samples(path: Path, header: WavHeader | None = None) -> list
         f.seek(hdr.data_offset)
         raw = f.read(hdr.data_size)
 
-    n = hdr.total_samples
-    if hdr.audio_fmt == 3 and hdr.bits_per_sample == 32:
-        return list(struct.unpack(f"<{n}f", raw[: n * 4]))
-    if hdr.audio_fmt == 1 and hdr.bits_per_sample == 16:
-        ints = struct.unpack(f"<{n}h", raw[: n * 2])
-        return [v / 32768.0 for v in ints]
-    if hdr.audio_fmt == 1 and hdr.bits_per_sample == 24:
-        out: list[float] = []
-        mv = memoryview(raw)
-        for i in range(0, n * 3, 3):
-            b0, b1, b2 = mv[i], mv[i + 1], mv[i + 2]
-            val = b0 | (b1 << 8) | (b2 << 16)
-            if val & 0x800000:
-                val -= 0x1000000
-            out.append(val / 8388608.0)
-        return out
-    if hdr.audio_fmt == 1 and hdr.bits_per_sample == 32:
-        ints = struct.unpack(f"<{n}i", raw[: n * 4])
-        return [v / 2147483648.0 for v in ints]
-
-    raise ValueError(
-        f"不支援的 WAV 編碼格式 (audio_fmt={hdr.audio_fmt}, bps={hdr.bits_per_sample})：{path}"
+    is_float = hdr.audio_fmt == 3
+    if hdr.audio_fmt not in (1, 3):
+        raise ValueError(
+            f"不支援的 WAV 編碼格式 (audio_fmt={hdr.audio_fmt}, bps={hdr.bits_per_sample})：{path}"
+        )
+    samples = decode_pcm_bytes(
+        raw[: hdr.total_samples * hdr.block_align],
+        bits_per_sample=hdr.bits_per_sample,
+        is_float=is_float,
+        channels=1,
     )
+    if samples is None:
+        raise ValueError(
+            f"不支援的 WAV 編碼格式 (audio_fmt={hdr.audio_fmt}, bps={hdr.bits_per_sample})：{path}"
+        )
+    return samples
 
 
 def compute_pcm_sha256(path: Path, header: WavHeader) -> str:

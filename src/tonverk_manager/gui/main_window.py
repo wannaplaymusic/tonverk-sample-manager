@@ -999,6 +999,11 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self.player.stop()
+        for worker in (self._scan_worker, self._export_worker, self._validate_worker):
+            if worker is not None and worker.isRunning():
+                worker.requestInterruption()
+                worker.quit()
+                worker.wait(2000)
         super().closeEvent(event)
 
 

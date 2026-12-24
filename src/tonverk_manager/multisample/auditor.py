@@ -10,7 +10,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-_ORGANIZED_MS_RE = re.compile(r"^[1-9]-")
+from ..wav_io import parse_wav_meta
+
 _SPECIAL_CHAR_RE = re.compile(r"[*?!'\"&+#%@()\[\]:<>|/\\]")
 
 
@@ -75,51 +76,21 @@ class MultiAuditReport:
 
 def parse_multi_wav_info(path: Path) -> MultiWavInfo | None:
     """Parse WAV header including WAVE_FORMAT_EXTENSIBLE (65534) subformat."""
-    try:
-        sz = path.stat().st_size
-        if sz < 44:
-            return None
-        with path.open("rb") as f:
-            riff = f.read(12)
-            if len(riff) < 12 or riff[:4] != b"RIFF" or riff[8:12] != b"WAVE":
-                return None
-            afmt = ch = sr = ba = bps = 0
-            subfmt: int | None = None
-            data_off = data_sz = 0
-            while True:
-                h = f.read(8)
-                if len(h) < 8:
-                    break
-                cid = h[:4]
-                csz = struct.unpack("<I", h[4:8])[0]
-                if cid == b"fmt ":
-                    body = f.read(csz)
-                    if len(body) >= 16:
-                        afmt, ch, sr, _br, ba, bps = struct.unpack("<HHIIHH", body[:16])
-                        if afmt == 65534 and len(body) >= 40:
-                            subfmt = struct.unpack("<H", body[24:26])[0]
-                elif cid == b"data":
-                    data_off = f.tell()
-                    data_sz = csz
-                    break
-                else:
-                    f.seek(csz + (csz % 2), 1)
-            if ba <= 0 or data_sz <= 0:
-                return None
-            return MultiWavInfo(
-                audio_fmt=afmt,
-                subfmt=subfmt,
-                channels=ch,
-                sample_rate=sr,
-                bits_per_sample=bps,
-                block_align=ba,
-                data_offset=data_off,
-                data_size=data_sz,
-                total_frames=data_sz // ba,
-                file_size=sz,
-            )
-    except OSError:
+    meta = parse_wav_meta(path)
+    if meta is None or meta.file_size < 44:
         return None
+    return MultiWavInfo(
+        audio_fmt=meta.audio_fmt,
+        subfmt=meta.subfmt,
+        channels=meta.channels,
+        sample_rate=meta.sample_rate,
+        bits_per_sample=meta.bits_per_sample,
+        block_align=meta.block_align,
+        data_offset=meta.data_offset,
+        data_size=meta.data_size,
+        total_frames=meta.total_frames,
+        file_size=meta.file_size,
+    )
 
 
 def compute_true_float32_peak(path: Path, info: MultiWavInfo) -> float:

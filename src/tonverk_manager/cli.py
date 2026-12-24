@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
 
+from . import __version__
 from .classifier import SampleClassifier
 from .config import AppConfig, load_config
 from .exporters import TonverkExporter
+from .grainer import curate_grainer_library
 from .models import PackingReport, SampleEntry
+from .multisample import (
+    audit_multisamples,
+    fix_multisamples,
+    organize_multisamples,
+    rollback_multisample_moves,
+)
 from .onboarding import (
     create_demo_sandbox,
     detect_tonverk_sd_card,
@@ -18,13 +26,6 @@ from .onboarding import (
     run_init,
 )
 from .packer import DrumKitPacker
-from .grainer import curate_grainer_library, plan_grainer_curation
-from .multisample import (
-    audit_multisamples,
-    fix_multisamples,
-    organize_multisamples,
-    rollback_multisample_moves,
-)
 from .scanner import SampleScanner, save_catalog
 from .singles import curate_single_player_library
 from .validator import (
@@ -112,28 +113,6 @@ def _run_pipeline(
     )
     report = packer.pack(filtered)
     return entries, classifier, report
-
-
-def _print_inspect_genres(
-    entries: list[SampleEntry], classifier: SampleClassifier
-) -> None:
-    folder_counts: Counter[str] = Counter(e.top_folder for e in entries)
-    genre_to_folders = classifier.summarize_folder_genres(entries)
-    excluded_folders = sorted({e.top_folder for e in entries if e.excluded})
-
-    print("=" * 72)
-    print("樂風分類檢視 (Genre Folder Mapping)")
-    print("=" * 72)
-    for genre, folders in genre_to_folders.items():
-        total = sum(folder_counts[f] for f in folders)
-        folder_str = ", ".join(f"{f} ({folder_counts[f]})" for f in folders)
-        print(f"  [{genre}] (共 {total} 個音檔)")
-        print(f"      <- {folder_str}")
-
-    if excluded_folders:
-        print("\n已排除資料夾 (Excluded Folders):")
-        for f in excluded_folders:
-            print(f"  - {f} ({folder_counts[f]} 個音檔)")
 
 
 def _print_preview_report(
@@ -275,7 +254,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     cfg = _apply_cli_overrides(load_config(args.config), args)
     scanner = SampleScanner(cfg.scan)
     entries = scanner.scan(cfg.paths.source_root, include_size=True)
-    classifier = SampleClassifier(cfg.genre, cfg.drum_classification)
+    classifier = SampleClassifier(cfg.genre, cfg.drum_classification, cfg.audio)
     classifier.classify_all(entries)
 
     out_path = (
@@ -863,6 +842,12 @@ def build_parser() -> argparse.ArgumentParser:
             "  Grainer & Single: grainer-curate | single-curate | clean-sd"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

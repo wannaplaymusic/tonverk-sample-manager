@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import os
@@ -13,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from ..exporters.tonverk import _format_toml_string
 from ..validator import clean_appledouble_files
 from .auditor import (
     InstrumentAudit,
@@ -47,17 +47,6 @@ class OrganizeSummary:
     clean_message: str = ""
 
 
-def _file_sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while True:
-            b = f.read(1024 * 1024)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()
-
-
 def _backup_instrument_dir(inst_dir: Path, backup_root_dir: Path) -> None:
     dst = backup_root_dir / inst_dir.name
     dst.mkdir(parents=True, exist_ok=True)
@@ -75,16 +64,18 @@ def _rewrite_elmulti_references(
 ) -> None:
     """Update `name = '...'` and `sample = '...'` inside `.elmulti` preserving exact formatting."""
     text = elmulti_path.read_text(encoding="utf-8")
+    toml_name = _format_toml_string(new_name)
+    toml_wav = _format_toml_string(new_wav_filename)
     text = re.sub(
         r"^name\s*=\s*(['\"]).*?\1",
-        f"name = '{new_name}'",
+        lambda _m: f"name = {toml_name}",
         text,
         count=1,
         flags=re.MULTILINE,
     )
     text = re.sub(
         r"^sample\s*=\s*(['\"]).*?\1",
-        f"sample = '{new_wav_filename}'",
+        lambda _m: f"sample = {toml_wav}",
         text,
         flags=re.MULTILINE,
     )
@@ -426,7 +417,7 @@ def rollback_multisample_moves(manifest_path: Path, *, dry_run: bool = False) ->
             shutil.move(str(dst), str(src))
             restored += 1
     # Prune empty organized folders
-    for top in ("1-Digitone", "2-MiniFreak", "3-Syntakt", "4-Custom-Auto"):
+    for top in ("1-Digitone", "2-MiniFreak", "3-Syntakt", "4-Instruments", "4-Custom-Auto"):
         tp = multi_dir / top
         if tp.is_dir():
             for sub in sorted(tp.rglob("*"), reverse=True):

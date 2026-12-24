@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
 import shutil
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 from ..validator import clean_appledouble_files
+from ..wav_io import cleanup_sd_hygiene, file_sha256, resolve_unique_rel_path
 from .classifier import USER_CUSTOM_FOLDER, ClassificationDecision, classify_wavetable
 from .ref_auditor import RefAuditResult, audit_wavetable_references
 from .spec import (
@@ -75,47 +75,8 @@ class OrganizeResult:
     total_dst_bytes: int
 
 
-def _file_sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while True:
-            chunk = f.read(65536)
-            if not chunk:
-                break
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def _is_already_organized_dir(name: str) -> bool:
     return bool(re.match(r"^\d{2}-", name))
-
-
-def _resolve_unique_dst_rel_path(
-    target_folder: str,
-    clean_filename: str,
-    used_lower: set[str],
-) -> str:
-    """Ensure case-insensitive uniqueness on exFAT/macOS without silent overwrites."""
-    candidate = f"{target_folder}/{clean_filename}"
-    if candidate.lower() not in used_lower:
-        used_lower.add(candidate.lower())
-        return candidate
-
-    p = Path(clean_filename)
-    stem = p.stem
-    suffix = p.suffix
-    # Keep _wt<N>[r] at the very end when disambiguating collisions
-    wt_m = re.search(r"(_wt\d+r?)$", stem, re.IGNORECASE)
-    wt_tail = wt_m.group(1) if wt_m else ""
-    base_stem = stem[: -len(wt_tail)] if wt_tail else stem
-
-    idx = 2
-    while True:
-        alt = f"{target_folder}/{base_stem} ({idx}){wt_tail}{suffix}"
-        if alt.lower() not in used_lower:
-            used_lower.add(alt.lower())
-            return alt
-        idx += 1
 
 
 def audit_wavetables(
@@ -224,10 +185,12 @@ def audit_wavetables(
             continue
 
         seen_pcm[dedup_key] = info.rel_path
-        dst_rel = _resolve_unique_dst_rel_path(
+        dst_rel = resolve_unique_rel_path(
             decision.target_folder,
             decision.clean_filename,
             used_dst_lower,
+            preserve_wt_suffix=True,
+            paren_style=True,
         )
         will_norm = normalize
         report.unique_planned.append(
@@ -284,8 +247,8 @@ def backup_wavetables_directory(wavetables_dir: Path, backup_dir: Path) -> tuple
             dst = backup_dir / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
-            src_h = _file_sha256(src)
-            dst_h = _file_sha256(dst)
+            src_h = file_sha256(src)
+            dst_h = file_sha256(dst)
             if src_h != dst_h:
                 raise IOError(f"備份雜湊校驗失敗：{rel} ({src_h} != {dst_h})")
             hashes[rel] = src_h
@@ -369,7 +332,7 @@ def organize_wavetables(
             normalized_cnt += 1
         else:
             shutil.copy2(src, dst)
-            dst_sha = _file_sha256(dst)
+            dst_sha = file_sha256(dst)
             dst_frames = item.info.frame_count
 
         dst_size = dst.stat().st_size
@@ -413,18 +376,7 @@ def organize_wavetables(
             shutil.rmtree(target)
 
     # 5. Remove all .DS_Store files and clean macOS AppleDouble (._*) ghost files
-    removed_ds = 0
-    for ds in list(wavetables_dir.rglob(".DS_Store")):
-        if ds.is_file():
-            try:
-                ds.unlink()
-                removed_ds += 1
-            except OSError:
-                pass
-
-    clean_msg = "略過 macOS 幽靈檔清理"
-    if clean_sd:
-        _ok, clean_msg = clean_appledouble_files(wavetables_dir)
+    removed_ds, clean_msg = cleanup_sd_hygiene(wavetables_dir, clean_appledouble=clean_sd)
 
     # 6. Persist migration manifest for full auditability & rollback
     manifest_out = manifest_path.expanduser().resolve()

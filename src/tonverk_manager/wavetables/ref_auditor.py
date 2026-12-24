@@ -6,8 +6,6 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-_ASCII_RUN_RE = re.compile(rb"[\x20-\x7e]{6,}")
-
 
 @dataclass(frozen=True)
 class ProjectReferenceHit:
