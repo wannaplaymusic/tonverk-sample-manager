@@ -1,6 +1,6 @@
 # Tonverk Sample Manager
 
-🌐 **English** | [繁體中文](README.zh-TW.md) | 📖 **[Complete User Manual (EN)](docs/USER_MANUAL.md)** | 📖 **[完整操作手冊 (繁中)](docs/USER_MANUAL.zh-TW.md)**
+🌐 **English** | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | 📖 **[Complete User Manual (EN)](docs/USER_MANUAL.md)** | 📖 **[完整操作手冊 (繁中)](docs/USER_MANUAL.zh-TW.md)**
 
 [![CI](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)

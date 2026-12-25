@@ -1,0 +1,51 @@
+# Tonverk Sample Manager（日本語ガイド）
+
+🌐 [English](README.md) | [繁體中文](README.zh-TW.md) | **日本語**
+
+**Elektron Tonverk の SD カード音源ライブラリを、既存プロジェクトを壊さずに整理・監査・修復・正規化するためのローカル完結型 Python CLI / PySide6 GUI ツールキット（MIT ライセンス）。**
+
+> **安全上のご注意・免責事項**
+> - 書き込みコマンドを実行する前に、必ず Tonverk SD カード全体（特に `User/Projects/`）の**オフラインバックアップ**を行ってください。
+> - 必ず最初に `--dry-run` でプレビューしてください。
+> - **非公式ツールに関する免責**：本リポジトリは独立した非公式コミュニティ製ソフトウェアであり、**Elektron Music Machines MAV AB との提携・公認・スポンサー関係は一切ありません**。すべての商標は各権利者に帰属します。**本リポジトリにはコードのみが含まれており、商用・個人を問わずオーディオサンプル音源は一切含まれていません。**
+
+---
+
+## 主な機能（実機運用の5大トラブルを解決）
+
+| Tonverk 実機の悩み | Tonverk Sample Manager での解決 |
+|---|---|
+| **macOS の `._*` 幽霊ファイル問題** | `clean-sd` の高速 `scandir` 走査で `._*`・`.DS_Store`・`__MACOSX` を一括削除（`--dry-run` と事後検証付き） |
+| **`.elmulti` 読み込みエラー＆クリッピング** | macOS（NFD）と実機 Linux（NFC）の Unicode 差異を自動検出し、`User/Projects/*.sst` を **Ref-Lock** 保護しつつ安全に修復・`-1.0 dBFS` 正規化 |
+| **Wavefinder ウェーブテーブルのピッチズレ** | ゼロSRCで ≤64フレーム / 48 kHz / 32-bit float 正規化・DCオフセット除去・`_wt512r` 自動付与（2オクターブ高く再生される問題を防止） |
+| **大量のドラム単発WAVの手動整理** | 4信号 One-Shot / Loop 判定＋SHA-256重複排除で `.eldrum` 8スロットキットを自動生成 |
+| **exFAT SDカード書き込み時の破損リスク** | アトミック書込（`fsync`＋リトライ置換）とローカルバックアップ＋ワンクリック Rollback に対応 |
+
+---
+
+## 30秒・ノーリスク体験（SDカード不要）
+
+```bash
+git clone https://github.com/wannaplaymusic/tonverk-sample-manager.git
+cd tonverk-sample-manager
+python3 run.py demo
+```
+
+実機 SD カードを接続した後の読み取り専用診断：
+
+```bash
+python3 run.py init         # SDカードを自動検出し config.toml を作成
+python3 run.py doctor       # Python・パス・ffmpeg・GUI環境チェック
+python3 run.py multi-audit  # .elmulti 健全性診断（読み取り専用）
+python3 run.py wt-audit     # ウェーブテーブル診断（読み取り専用）
+python3 run.py clean-sd --dry-run
+```
+
+---
+
+## 詳細ドキュメント・関連リンク
+
+- 詳細マニュアル（英語）：[docs/USER_MANUAL.md](docs/USER_MANUAL.md)
+- 詳細マニュアル（繁体字中国語）：[docs/USER_MANUAL.zh-TW.md](docs/USER_MANUAL.zh-TW.md)
+- 作者（Uncler M）日本語公式ページ：[wannaplaymusic.github.io/unclerm-sync/ja/](https://wannaplaymusic.github.io/unclerm-sync/ja/)
+- 4K ハードウェア実演アーカイブ：[youtube.com/@unclerm](https://www.youtube.com/@unclerm)

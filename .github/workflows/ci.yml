@@ -37,6 +37,11 @@ jobs:
             which ffmpeg || brew install ffmpeg
           fi
 
+      - name: Install ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install ffmpeg --no-progress -y
+
       - name: Verify no commercial audio blobs are tracked
         shell: bash
         run: |
