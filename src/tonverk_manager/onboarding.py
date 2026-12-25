@@ -9,7 +9,9 @@ import struct
 import sys
 from pathlib import Path
 
+from . import __version__
 from .config import load_config
+from .wav_io import ffmpeg_supports_soxr
 
 
 def detect_tonverk_sd_card() -> Path | None:
@@ -74,7 +76,7 @@ def run_init(config_path: Path, example_path: Path, *, force: bool = False) -> i
 def run_doctor(config_path: Path) -> int:
     """Run an environment & configuration health check with actionable fix hints."""
     print("=" * 72)
-    print("Tonverk Sample Manager — Environment Doctor")
+    print(f"Tonverk Sample Manager v{__version__} — Environment Doctor")
     print("=" * 72)
 
     py_ok = sys.version_info >= (3, 11)
@@ -88,7 +90,8 @@ def run_doctor(config_path: Path) -> int:
 
     ffmpeg_path = shutil.which("ffmpeg")
     if ffmpeg_path:
-        print(f"  ✅ ffmpeg       : {ffmpeg_path} (ready for grainer-curate & single-curate)")
+        soxr_label = "libsoxr VHQ enabled" if ffmpeg_supports_soxr(ffmpeg_path) else "swr high-tap fallback"
+        print(f"  ✅ ffmpeg       : {ffmpeg_path} ({soxr_label}; ready for grainer-curate & single-curate)")
     else:
         print(
             "  ⚠️  ffmpeg       : Not found (optional; needed for grainer-curate & single-curate)\n"

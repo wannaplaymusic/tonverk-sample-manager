@@ -133,12 +133,16 @@ def validate_eldrum_directory(drum_sets_dir: Path) -> ValidationReport:
 
 
 def clean_appledouble_files(target_dir: Path) -> tuple[bool, str]:
-    """Clean macOS `._*` AppleDouble ghost files using `dot_clean -m` (or direct unlink fallback)."""
+    """Clean macOS `._*` AppleDouble ghost files using `dot_clean -m` (or fast scandir unlink fallback)."""
     root = target_dir.expanduser().resolve()
     if not root.is_dir():
         return False, f"目錄不存在：{root}"
 
-    before_count = sum(1 for p in root.rglob("._*") if p.is_file())
+    before = scan_sd_ghost_files(root, include_ds_store=False, include_macosx_dirs=False)
+    before_count = len(before.appledouble_files)
+    if before_count == 0:
+        return True, "無發現 ._* 幽靈檔（0 個）"
+
     if sys.platform == "darwin":
         dot_clean = shutil.which("dot_clean")
         if dot_clean:
@@ -147,20 +151,21 @@ def clean_appledouble_files(target_dir: Path) -> tuple[bool, str]:
                 capture_output=True,
                 text=True,
             )
-            after_count = sum(1 for p in root.rglob("._*") if p.is_file())
-            removed = max(0, before_count - after_count)
+            after = scan_sd_ghost_files(root, include_ds_store=False, include_macosx_dirs=False)
+            removed = max(0, before_count - len(after.appledouble_files))
             if proc.returncode == 0:
                 return True, f"dot_clean 完成（清理了 {removed} 個 ._* 幽靈檔）"
 
-    # Fallback: remove `._*` files directly
+    # Fallback: remove `._*` files directly using the already-scanned list
     removed = 0
-    for p in list(root.rglob("._*")):
-        if p.is_file():
-            try:
-                p.unlink()
-                removed += 1
-            except OSError:
-                pass
+    for p in before.appledouble_files:
+        try:
+            p.unlink()
+            removed += 1
+        except FileNotFoundError:
+            removed += 1
+        except OSError:
+            pass
     return True, f"已直接移除 {removed} 個 ._* 幽靈檔"
 
 

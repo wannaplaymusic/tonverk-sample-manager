@@ -14,6 +14,7 @@ from pathlib import Path
 
 from ..exporters.tonverk import _format_toml_string
 from ..validator import clean_appledouble_files
+from ..wav_io import safe_replace
 from .auditor import (
     InstrumentAudit,
     MultiAuditReport,
@@ -146,13 +147,18 @@ def _rescale_float32_wav_inplace(
                 if not tail:
                     break
                 dst.write(tail)
+            dst.flush()
+            try:
+                os.fsync(dst.fileno())
+            except OSError:
+                pass
 
         # Verify exact byte size preserved (proves zero sample count / trim offset drift!)
         if tmp_path.stat().st_size != wav_path.stat().st_size:
             raise IOError(
                 f"檔案大小不一致 ({tmp_path.stat().st_size} != {wav_path.stat().st_size})，中止替換：{wav_path}"
             )
-        os.replace(tmp_path, wav_path)
+        safe_replace(tmp_path, wav_path)
         return True, true_peak, new_peak
     except Exception:
         if tmp_path.exists():

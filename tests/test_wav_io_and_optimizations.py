@@ -21,11 +21,13 @@ from tonverk_manager.multisample.fixer import (
     rollback_multisample_moves,
 )
 from tonverk_manager.wav_io import (
+    atomic_write_bytes,
     build_ffmpeg_resample_filter,
     clean_ascii_stem,
     decode_pcm_bytes,
     parse_wav_meta,
     resolve_unique_rel_path,
+    safe_replace,
 )
 
 
@@ -134,6 +136,32 @@ class TestWavIoAndOptimizations(unittest.TestCase):
             f_swr = build_ffmpeg_resample_filter(48000, codec="pcm_s24le")
             self.assertIn("filter_size=64", f_swr)
             self.assertNotIn("dither_method", f_swr)
+
+    def test_atomic_write_and_safe_replace_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            target = root / "nested" / "sample.bin"
+            atomic_write_bytes(target, b"hello-tonverk")
+            self.assertEqual(target.read_bytes(), b"hello-tonverk")
+
+            src = root / "src.bin"
+            dst = root / "dst.bin"
+            src.write_bytes(b"v2")
+            dst.write_bytes(b"v1")
+
+            calls = {"n": 0}
+            real_replace = __import__("os").replace
+
+            def flaky_replace(a: Path, b: Path) -> None:
+                calls["n"] += 1
+                if calls["n"] < 2:
+                    raise PermissionError("simulated antivirus lock")
+                real_replace(a, b)
+
+            with patch("tonverk_manager.wav_io.os.replace", side_effect=flaky_replace):
+                safe_replace(src, dst, retries=3, base_delay=0.001)
+            self.assertEqual(calls["n"], 2)
+            self.assertEqual(dst.read_bytes(), b"v2")
 
 
 if __name__ == "__main__":

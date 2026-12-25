@@ -1,6 +1,6 @@
 # Tonverk Sample Manager
 
-🌐 **English** | [繁體中文](README.zh-TW.md)
+🌐 **English** | [繁體中文](README.zh-TW.md) | 📖 **[Complete User Manual (EN)](docs/USER_MANUAL.md)** | 📖 **[完整操作手冊 (繁中)](docs/USER_MANUAL.zh-TW.md)**
 
 [![CI](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
@@ -57,7 +57,7 @@ flowchart LR
 | **Grainer** | ✅ Full | 🗺️ CLI only | macOS / Windows / Linux | `ffmpeg` (external CLI) |
 | **Single Player & OS 1.5 Stretcher** | ✅ Full | 🗺️ CLI only | macOS / Windows / Linux | `ffmpeg` (external CLI) |
 
-*\*Desktop GUI is currently Traditional Chinese UI with macOS `afplay` audition (English i18n & cross-platform `QtMultimedia` audition are planned for v0.3).*
+*\*Desktop GUI supports cross-platform zero-dependency WAV audition (`afplay` on macOS, `paplay`/`aplay`/`ffplay` on Linux, `ffplay`/`winsound` on Windows). English GUI i18n is planned for v0.3. See the [Complete User Manual](docs/USER_MANUAL.md) for every flag, `config.toml` option, and SOP.*
 
 ---
 
@@ -105,7 +105,7 @@ python3 run.py wt-audit --show-files
 python3 run.py wt-organize --dry-run
 
 # Multi Player (.elmulti)
-python3 run.py multi-audit
+python3 run.py multi-audit --show-issues
 python3 run.py multi-fix --dry-run
 python3 run.py multi-organize --dry-run
 

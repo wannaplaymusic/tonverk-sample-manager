@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Iterable
 
 from ..models import DrumKit
+from ..wav_io import atomic_write_text
 
 
 @dataclass(frozen=True)
@@ -82,11 +83,8 @@ class BaseExporter(ABC):
                     shutil.copy2(out_path, backup_path)
                     status = "backed_up_and_written"
 
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            # Atomic write: write to temp file in same dir, then replace
-            tmp_path = out_path.with_name(f".{out_path.name}.tmp")
-            tmp_path.write_text(content, encoding="utf-8", newline="\n")
-            tmp_path.replace(out_path)
+            # Atomic write with fsync & exFAT-safe replace
+            atomic_write_text(out_path, content, encoding="utf-8")
 
             results.append(
                 ExportResult(

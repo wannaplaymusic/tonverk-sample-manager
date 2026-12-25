@@ -595,9 +595,11 @@ def _cmd_wt_rollback(args: argparse.Namespace) -> int:
 def _cmd_multi_audit(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     ms = cfg.multisample
+    user_root = Path(args.user_root).expanduser().resolve() if args.user_root else ms.user_root
+    multi_dir = Path(args.multi_dir).expanduser().resolve() if args.multi_dir else ms.multi_dir
     report = audit_multisamples(
-        ms.user_root,
-        ms.multi_dir,
+        user_root,
+        multi_dir,
         clip_threshold=ms.clip_threshold,
         large_mb_threshold=ms.large_mb_threshold,
     )
@@ -608,17 +610,27 @@ def _cmd_multi_audit(args: argparse.Namespace) -> int:
     print(f"Ref-Lock 受專案引用: {len(report.ref_locked_names)}")
     print(f"NFC/NFD 編碼斷鏈   : {len(report.nfc_nfd_broken)}")
     print(f"特殊符號風險       : {len(report.special_char_risks)}")
-    print(f"32f 峰值爆表 >1.05 : {len(report.clipped)}")
-    print(f"超大單檔 >128 MB   : {len(report.large_files)}")
+    print(f"32f 峰值爆表 >{ms.clip_threshold:.2f} : {len(report.clipped)}")
+    print(f"超大單檔 >{ms.large_mb_threshold:.0f} MB   : {len(report.large_files)}")
+    flagged = [i for i in report.instruments if i.issues]
+    if flagged:
+        limit = len(flagged) if args.show_issues else min(15, len(flagged))
+        print("-" * 72)
+        print(f"發現問題樂器 ({len(flagged)} 組，顯示前 {limit} 組；加 --show-issues 顯示全部):")
+        for ia in flagged[:limit]:
+            lock_tag = " [REF-LOCK]" if ia.ref_locked else ""
+            print(f"  - {ia.rel_dir}{lock_tag}: {'; '.join(ia.issues)}")
     return 0
 
 
 def _cmd_multi_fix(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     ms = cfg.multisample
+    user_root = Path(args.user_root).expanduser().resolve() if args.user_root else ms.user_root
+    multi_dir = Path(args.multi_dir).expanduser().resolve() if args.multi_dir else ms.multi_dir
     _rep, res = fix_multisamples(
-        ms.user_root,
-        ms.multi_dir,
+        user_root,
+        multi_dir,
         backup_root=ms.backup_root,
         manifest_path=ms.fix_manifest_file,
         dry_run=args.dry_run,
@@ -645,9 +657,11 @@ def _cmd_multi_fix(args: argparse.Namespace) -> int:
 def _cmd_multi_organize(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     ms = cfg.multisample
+    user_root = Path(args.user_root).expanduser().resolve() if args.user_root else ms.user_root
+    multi_dir = Path(args.multi_dir).expanduser().resolve() if args.multi_dir else ms.multi_dir
     _rep, res = organize_multisamples(
-        ms.user_root,
-        ms.multi_dir,
+        user_root,
+        multi_dir,
         manifest_path=ms.migration_manifest_file,
         dry_run=args.dry_run,
         clean_sd=not args.no_dot_clean,
@@ -1022,11 +1036,16 @@ def build_parser() -> argparse.ArgumentParser:
     # multi-audit
     p_ma = sub.add_parser("multi-audit", help="Audit Multi Player (.elmulti) Unicode links, clipping, size, and project Ref-Locks")
     p_ma.add_argument("-c", "--config", type=Path, default=_default_config_path())
+    p_ma.add_argument("--user-root", help="Override Tonverk User root directory")
+    p_ma.add_argument("--multi-dir", help="Override Multi-sampled Instruments directory")
+    p_ma.add_argument("--show-issues", action="store_true", help="Print all flagged instruments and their issues")
     p_ma.set_defaults(func=_cmd_multi_audit)
 
     # multi-fix
     p_mf = sub.add_parser("multi-fix", help="Backup and repair Multi Player NFC/NFD names, symbols, and lossless -1.0 dBFS peaks")
     p_mf.add_argument("-c", "--config", type=Path, default=_default_config_path())
+    p_mf.add_argument("--user-root", help="Override Tonverk User root directory")
+    p_mf.add_argument("--multi-dir", help="Override Multi-sampled Instruments directory")
     p_mf.add_argument("--dry-run", action="store_true")
     p_mf.add_argument("--no-ascii", action="store_true")
     p_mf.add_argument("--no-clip", action="store_true")
@@ -1037,6 +1056,8 @@ def build_parser() -> argparse.ArgumentParser:
     # multi-organize
     p_mo = sub.add_parser("multi-organize", help="Organize unreferenced Multi Player instruments while Ref-Locking project dependencies")
     p_mo.add_argument("-c", "--config", type=Path, default=_default_config_path())
+    p_mo.add_argument("--user-root", help="Override Tonverk User root directory")
+    p_mo.add_argument("--multi-dir", help="Override Multi-sampled Instruments directory")
     p_mo.add_argument("--dry-run", action="store_true")
     p_mo.add_argument("--no-dot-clean", action="store_true")
     p_mo.set_defaults(func=_cmd_multi_organize)

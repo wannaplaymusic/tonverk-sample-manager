@@ -1,6 +1,6 @@
 # Tonverk Sample Manager
 
-🌐 [English](README.md) | **繁體中文**
+🌐 [English](README.md) | **繁體中文** | 📖 **[完整操作手冊 (繁中)](docs/USER_MANUAL.zh-TW.md)** | 📖 **[Complete User Manual (EN)](docs/USER_MANUAL.md)**
 
 [![CI](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
@@ -42,7 +42,7 @@
 | **Grainer 顆粒合成** | ✅ 完整 | 🗺️ 僅 CLI | macOS / Windows / Linux | `ffmpeg`（外部 CLI） |
 | **Single Player & OS 1.5 Stretcher** | ✅ 完整 | 🗺️ 僅 CLI | macOS / Windows / Linux | `ffmpeg`（外部 CLI） |
 
-*\*目前 GUI 試聽透過 macOS `afplay` 執行，v0.3 預計補齊英文語系與跨平台 `QtMultimedia` 試聽。*
+*\*桌面 GUI 已支援跨平台零依賴試聽（macOS `afplay`、Linux `paplay`/`aplay`/`ffplay`、Windows `ffplay`/`winsound`）；完整參數與標準作業流程請見 [完整使用說明與操作手冊](docs/USER_MANUAL.zh-TW.md)。*
 
 ---
 
@@ -88,7 +88,7 @@ python3 run.py wt-audit --show-files
 python3 run.py wt-organize --dry-run
 
 # Multi Player 多重取樣樂器
-python3 run.py multi-audit
+python3 run.py multi-audit --show-issues
 python3 run.py multi-fix --dry-run
 python3 run.py multi-organize --dry-run
 
@@ -117,8 +117,11 @@ python3 run.py multi-rollback --dry-run
 python3 run.py grainer-curate
 python3 run.py single-curate
 
-# 清理 macOS ._* 幽靈檔
-python3 run.py clean-sd
+# 清理 macOS ._* / .DS_Store / __MACOSX 幽靈檔（單目錄或整張 SD 卡）
+python3 run.py clean-sd                   # 清理 Drum Sets 輸出目錄
+python3 run.py clean-sd --all --dry-run   # 唯讀全 SD 卡幽靈檔健檢
+python3 run.py clean-sd --all             # 清理整張 SD 卡（保留 .system/）並複驗歸零
+python3 run.py clean-sd --all --eject     # 全卡清理、複驗歸零並安全退出 SD 卡
 ```
 
 ### 啟動桌面視窗版（選配，需安裝 PySide6）

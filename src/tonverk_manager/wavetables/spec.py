@@ -12,7 +12,7 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..wav_io import decode_pcm_bytes, parse_wav_meta
+from ..wav_io import atomic_write_bytes, decode_pcm_bytes, parse_wav_meta
 
 # Elektron Tonverk Wavefinder & OS 1.5 Waveswarmer specifications
 # Verified against official Elektron manual & all 75 factory wavetables.
@@ -325,8 +325,7 @@ def write_clean_float32_wav(
     riff_header = struct.pack("<4sI4s", b"RIFF", riff_size, b"WAVE")
 
     payload = riff_header + fmt_chunk + data_chunk
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_bytes(payload)
+    atomic_write_bytes(output_path, payload)
     return hashlib.sha256(payload).hexdigest()
 
 

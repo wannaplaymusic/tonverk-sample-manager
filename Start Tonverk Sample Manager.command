@@ -8,11 +8,13 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
-# 自動尋找已安裝 PySide6 的 Python 3
+# 自動尋找已安裝 PySide6 的 Python 3（優先檢查專案本機虛擬環境）
 PYTHON_BIN=""
 for candidate in \
-    "/usr/local/bin/python3" \
+    "$SCRIPT_DIR/.venv/bin/python3" \
+    "$SCRIPT_DIR/venv/bin/python3" \
     "/opt/homebrew/bin/python3" \
+    "/usr/local/bin/python3" \
     "$(command -v python3 2>/dev/null || true)"; do
     if [[ -n "$candidate" && -x "$candidate" ]]; then
         if "$candidate" -c "import PySide6" >/dev/null 2>&1; then

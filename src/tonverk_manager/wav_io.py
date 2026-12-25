@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import re
 import shutil
 import struct
 import subprocess
+import tempfile
+import time
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -284,6 +287,49 @@ def resolve_unique_rel_path(
             used_lower.add(alt.lower())
             return alt
         idx += 1
+
+
+def safe_replace(src: Path, dst: Path, *, retries: int = 5, base_delay: float = 0.05) -> None:
+    """Atomically replace `dst` with `src`, retrying transient Windows exFAT PermissionErrors."""
+    for attempt in range(retries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == retries - 1:
+                raise
+            time.sleep(base_delay * (2**attempt))
+
+
+def atomic_write_bytes(target_path: Path, payload: bytes) -> None:
+    """Write bytes atomically in the same directory with flush + os.fsync for exFAT/SD safety."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(target_path.parent),
+        prefix=f".{target_path.name}.",
+        suffix=".tmp",
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(payload)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        safe_replace(tmp_path, target_path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def atomic_write_text(target_path: Path, content: str, *, encoding: str = "utf-8") -> None:
+    """Write UTF-8 text atomically with LF line endings and fsync."""
+    atomic_write_bytes(target_path, content.replace("\r\n", "\n").encode(encoding))
 
 
 def cleanup_sd_hygiene(root: Path, *, clean_appledouble: bool = True) -> tuple[int, str]:

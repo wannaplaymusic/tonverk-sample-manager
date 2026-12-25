@@ -23,6 +23,7 @@ from ..wav_io import (
     parse_wav_meta,
     quick_audio_sha256,
     resolve_unique_rel_path,
+    safe_replace,
 )
 
 TARGET_SAMPLE_RATE: int = 48000
@@ -643,7 +644,7 @@ def _transcode_single_sample(item: SinglePlanItem, dst_path: Path) -> bool:
         ok = _run_encode(f"highpass=f=10,volume={gain_db:.2f}dB,{resamp}")
 
     if ok:
-        os.replace(tmp_dst, dst_path)
+        safe_replace(tmp_dst, dst_path)
         return True
     if tmp_dst.exists():
         tmp_dst.unlink()

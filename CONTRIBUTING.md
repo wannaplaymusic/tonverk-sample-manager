@@ -33,5 +33,4 @@ python3 run.py demo
 
 - Add new **hardware / third-party pack classification rules** (Serum, Vital, Hydrasynth, MPC Auto-Sampler).
 - Implement a **new exporter** subclassing `BaseExporter` (`src/tonverk_manager/exporters/base.py`) for Octatrack, Digitakt II, or Ableton Drum Rack.
-- Add **cross-platform GUI audio preview** (`QtMultimedia` / Windows / Linux fallback in `src/tonverk_manager/gui/audio.py`).
 - Add **English i18n strings** to the PySide6 Desktop GUI (`src/tonverk_manager/gui/main_window.py`).
