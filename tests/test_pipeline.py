@@ -4,19 +4,15 @@ from __future__ import annotations
 
 import math
 import struct
-import sys
 import tempfile
 import tomllib
 import unittest
 import wave
 from pathlib import Path
 
-SRC_DIR = Path(__file__).resolve().parents[1] / "src"
-if str(SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(SRC_DIR))
-
 from tonverk_manager.audio_meta import detect_loop, inspect_wav
 from tonverk_manager.classifier import DrumClassifier, GenreClassifier, SampleClassifier
+from tonverk_manager.cli import main as cli_main
 from tonverk_manager.config import (
     DEFAULT_SLOTS,
     AudioAnalysisConfig,
@@ -29,7 +25,6 @@ from tonverk_manager.config import (
 )
 from tonverk_manager.exporters.tonverk import TonverkExporter
 from tonverk_manager.packer import DrumKitPacker
-from tonverk_manager.cli import main as cli_main
 from tonverk_manager.scanner import SampleScanner
 from tonverk_manager.validator import (
     clean_sd_ghost_files,

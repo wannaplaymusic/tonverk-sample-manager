@@ -16,8 +16,9 @@
 | Tonverk 実機の悩み | Tonverk Sample Manager での解決 |
 |---|---|
 | **macOS の `._*` 幽霊ファイル問題** | `clean-sd` の高速 `scandir` 走査で `._*`・`.DS_Store`・`__MACOSX` を一括削除（`--dry-run` と事後検証付き） |
-| **`.elmulti` 読み込みエラー＆クリッピング** | macOS（NFD）と実機 Linux（NFC）の Unicode 差異を自動検出し、`User/Projects/*.sst` を **Ref-Lock** 保護しつつ安全に修復・`-1.0 dBFS` 正規化 |
-| **Wavefinder ウェーブテーブルのピッチズレ** | ゼロSRCで ≤64フレーム / 48 kHz / 32-bit float 正規化・DCオフセット除去・`_wt512r` 自動付与（2オクターブ高く再生される問題を防止） |
+| **`.elmulti` 読み込みエラー＆RAM圧迫診断** | macOS（NFD）と実機 Linux（NFC）の差異を自動検出（単一・複数WAV対応）、OS 1.5.2 の RAM 消費ランキング表示、`User/Projects/*.sst` を **Ref-Lock** 保護しつつ修復・`-1.0 dBFS` 正規化 |
+| **Wavefinder ウェーブテーブルのピッチズレ** | ゼロSRCで ≤64フレーム / 48 kHz / 32-bit float 正規化・`WAVE_FORMAT_EXTENSIBLE` 対応・`_wt512r` 自動付与（2オクターブ高く再生される問題を防止） |
+| **Overlook / elmconv / Modwerk との協調** | 書き込み・変換ツールの前後で使う「読み取り専用監査（`--json`対応）・幽霊ファイル削除・非破壊正規化」特化の相棒ツール |
 | **大量のドラム単発WAVの手動整理** | 4信号 One-Shot / Loop 判定＋SHA-256重複排除で `.eldrum` 8スロットキットを自動生成 |
 | **exFAT SDカード書き込み時の破損リスク** | アトミック書込（`fsync`＋リトライ置換）とローカルバックアップ＋ワンクリック Rollback に対応 |
 

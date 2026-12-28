@@ -41,6 +41,17 @@ class WavHeader:
     data_size: int
     chunks: tuple[str, ...]
     clm_text: str | None = None
+    subfmt: int | None = None
+
+    @property
+    def is_pcm(self) -> bool:
+        return self.audio_fmt == 1 or (self.audio_fmt == 65534 and self.subfmt == 1)
+
+    @property
+    def is_float32(self) -> bool:
+        return self.bits_per_sample == 32 and (
+            self.audio_fmt == 3 or (self.audio_fmt == 65534 and self.subfmt == 3)
+        )
 
 
 @dataclass
@@ -78,35 +89,35 @@ def parse_wav_header(path: Path) -> WavHeader | None:
         data_size=meta.data_size,
         chunks=meta.chunks,
         clm_text=meta.clm_text,
+        subfmt=meta.subfmt,
     )
 
 
 def read_mono_float_samples(path: Path, header: WavHeader | None = None) -> list[float]:
-    """Decode mono WAV PCM/float data into normalized float samples in [-1.0, 1.0]."""
+    """Decode mono WAV PCM/float (including WAVE_FORMAT_EXTENSIBLE) data into floats in [-1.0, 1.0]."""
     hdr = header or parse_wav_header(path)
     if hdr is None:
-        raise ValueError(f"無法解析 WAV 檔頭：{path}")
+        raise ValueError(f"Failed to parse WAV header: {path}")
     if hdr.channels != 1:
-        raise ValueError(f"Wavefinder 僅支援單聲道 (Mono)，但此檔為 {hdr.channels} 聲道：{path}")
+        raise ValueError(f"Wavefinder requires Mono audio, got {hdr.channels}ch: {path}")
 
     with path.open("rb") as f:
         f.seek(hdr.data_offset)
         raw = f.read(hdr.data_size)
 
-    is_float = hdr.audio_fmt == 3
-    if hdr.audio_fmt not in (1, 3):
+    if not (hdr.is_pcm or hdr.is_float32):
         raise ValueError(
-            f"不支援的 WAV 編碼格式 (audio_fmt={hdr.audio_fmt}, bps={hdr.bits_per_sample})：{path}"
+            f"Unsupported WAV encoding (audio_fmt={hdr.audio_fmt}, subfmt={hdr.subfmt}, bps={hdr.bits_per_sample}): {path}"
         )
     samples = decode_pcm_bytes(
         raw[: hdr.total_samples * hdr.block_align],
         bits_per_sample=hdr.bits_per_sample,
-        is_float=is_float,
+        is_float=hdr.is_float32,
         channels=1,
     )
     if samples is None:
         raise ValueError(
-            f"不支援的 WAV 編碼格式 (audio_fmt={hdr.audio_fmt}, bps={hdr.bits_per_sample})：{path}"
+            f"Unsupported WAV encoding (audio_fmt={hdr.audio_fmt}, subfmt={hdr.subfmt}, bps={hdr.bits_per_sample}): {path}"
         )
     return samples
 
@@ -161,14 +172,14 @@ def inspect_wavetable(path: Path, rel_path: str, *, compute_hash: bool = True) -
             issues=[f"非單聲道 ({hdr.channels}ch)"],
         )
 
-    if hdr.bits_per_sample not in (16, 24, 32) or hdr.audio_fmt not in (1, 3):
+    if hdr.bits_per_sample not in (16, 24, 32) or not (hdr.is_pcm or hdr.is_float32):
         return WavetableInfo(
             path=path,
             rel_path=rel_path,
             file_size=file_size,
             header=hdr,
             tier="invalid",
-            issues=[f"非標準位元格式 (fmt={hdr.audio_fmt}, {hdr.bits_per_sample}-bit)"],
+            issues=[f"Unsupported bit/encoding format (fmt={hdr.audio_fmt}, subfmt={hdr.subfmt}, {hdr.bits_per_sample}-bit)"],
         )
 
     stem = path.stem

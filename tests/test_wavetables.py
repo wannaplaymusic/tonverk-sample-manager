@@ -207,8 +207,13 @@ class TestWavetablesPipeline(unittest.TestCase):
             proj.parent.mkdir(parents=True, exist_ok=True)
             proj.write_bytes(b"\x00\x01Echo Sound Works Core Tables\xff/Analog/ESW Analog\x00")
 
-            # Audit first
-            rep = audit_wavetables(user_root, wt_dir)
+            # Audit default mode (scans ONLY wavetables_dir — Single Samples safely untouched!)
+            rep_scoped = audit_wavetables(user_root, wt_dir)
+            self.assertEqual(rep_scoped.total_audio_scanned, 4)
+            self.assertEqual(rep_scoped.total_valid_wavetables, 4)
+
+            # Audit opt-in entire User mode (scans Single Samples too, rejects non-wavetable stereo)
+            rep = audit_wavetables(user_root, wt_dir, scan_entire_user=True)
             self.assertEqual(rep.total_audio_scanned, 5)
             self.assertEqual(rep.total_valid_wavetables, 4)
             self.assertEqual(len(rep.unique_planned), 3)

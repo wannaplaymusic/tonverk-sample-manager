@@ -7,6 +7,7 @@ from .curator import (
     curate_single_player_library,
     format_loop_filename,
     plan_single_player_curation,
+    rollback_single_player_curation,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "curate_single_player_library",
     "format_loop_filename",
     "plan_single_player_curation",
+    "rollback_single_player_curation",
 ]

@@ -1,3 +1,3 @@
-"""Tonverk Sample Manager - Modular sample library indexer, classifier, and exporter."""
+"""Tonverk Sample Manager — Local-first sample library organizer for Elektron Tonverk."""
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"

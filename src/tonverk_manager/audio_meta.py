@@ -5,14 +5,12 @@ Zero external dependencies (pure Python stdlib: struct, hashlib, math, re).
 
 from __future__ import annotations
 
-import hashlib
 import math
 import re
-import struct
 from dataclasses import dataclass
 from pathlib import Path
 
-from .wav_io import decode_pcm_bytes, parse_wav_meta
+from .wav_io import decode_pcm_bytes, parse_wav_meta, wav_data_sha256
 
 
 @dataclass(frozen=True)
@@ -73,13 +71,7 @@ def inspect_wav(path: Path, *, compute_hash: bool = True) -> WavInfo:
     content_hash = ""
     if compute_hash and meta.data_offset > 0 and meta.data_size > 0:
         try:
-            with path.open("rb") as f:
-                f.seek(meta.data_offset)
-                head = f.read(min(65536, meta.data_size))
-            h = hashlib.sha1()
-            h.update(struct.pack("<Q", meta.data_size))
-            h.update(head)
-            content_hash = h.hexdigest()[:16]
+            content_hash = wav_data_sha256(path, meta.data_offset, meta.data_size)
         except OSError:
             content_hash = ""
 

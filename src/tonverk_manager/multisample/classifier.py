@@ -7,6 +7,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from ..profiles import LoadedProfiles, get_default_profiles
+
 _NON_ASCII_MAP: dict[str, str] = {
     "Å": "A",
     "å": "a",
@@ -171,8 +173,12 @@ def _classify_generic(name_low: str) -> tuple[str, str]:
     return "4-Custom-Auto", "Custom / auto-named instrument"
 
 
-def classify_multisample(instrument_name: str) -> MultiCategoryDecision:
-    """Classify a Multi Player instrument (hardware prefix first, generic musical role fallback)."""
+def classify_multisample(
+    instrument_name: str,
+    *,
+    profiles: LoadedProfiles | None = None,
+) -> MultiCategoryDecision:
+    """Classify a Multi Player instrument (hardware prefix first, custom profiles, generic fallback)."""
     clean = sanitize_ascii_instrument_name(instrument_name)
     upper = clean.upper()
     low = clean.lower()
@@ -185,5 +191,11 @@ def classify_multisample(instrument_name: str) -> MultiCategoryDecision:
         return MultiCategoryDecision(parent, "MiniFreak", reason)
     if upper.startswith("ST "):
         return MultiCategoryDecision("3-Syntakt", "Syntakt", "Syntakt synth instrument")
+
+    active_profiles = profiles if profiles is not None else get_default_profiles()
+    for rule in active_profiles.multisample_rules:
+        if any(kw in low for kw in rule.keywords):
+            return MultiCategoryDecision(rule.target_parent, rule.source_synth, rule.reason)
+
     parent, reason = _classify_generic(low)
     return MultiCategoryDecision(parent, "Custom", reason)

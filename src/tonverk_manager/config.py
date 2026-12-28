@@ -8,7 +8,6 @@ from pathlib import Path
 
 from .models import SlotSpec
 
-
 DEFAULT_SLOTS: tuple[SlotSpec, ...] = (
     SlotSpec(60, 60.0),
     SlotSpec(62, 62.0),
@@ -265,7 +264,7 @@ def load_config(config_path: str | Path) -> AppConfig:
         if raw_slots
         else DEFAULT_SLOTS
     )
-    path_mode = str(tv_raw.get("path_mode", "prefix_override")).lower()
+    path_mode = str(tv_raw.get("path_mode", "relative_to_output")).lower()
     if path_mode not in {"relative_to_output", "prefix_override"}:
         raise ValueError(
             f"Invalid tonverk.path_mode: {path_mode!r} "

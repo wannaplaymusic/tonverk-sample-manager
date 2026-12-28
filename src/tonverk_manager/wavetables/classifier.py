@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..profiles import LoadedProfiles, get_default_profiles
 from .spec import DEFAULT_FRAME_SIZE, WavetableInfo
 
 # Top-level reserved folder for Tonverk OS 1.5 Recorder user-generated wavetables
@@ -219,7 +220,11 @@ def _classify_shapeshifter_raw_sub(stem: str) -> tuple[str, str]:
     return "10-Raw-512/2-Digital-FX", "Shapeshifter Raw 512 數位/Chirp/Chip/Noise/Distort"
 
 
-def classify_wavetable(info: WavetableInfo) -> ClassificationDecision:
+def classify_wavetable(
+    info: WavetableInfo,
+    *,
+    profiles: LoadedProfiles | None = None,
+) -> ClassificationDecision:
     """Assign a validated wavetable to its Timbre-First folder and clean filename."""
     source_tag = _detect_source_pack(info.rel_path)
     frame_size = info.detected_frame_size or DEFAULT_FRAME_SIZE
@@ -285,9 +290,15 @@ def classify_wavetable(info: WavetableInfo) -> ClassificationDecision:
         folder, reason = _classify_esw_digital(clean_stem)
         return ClassificationDecision(folder, clean_fn, source_tag, reason)
 
+    # Optional external TOML profile rules (`profiles/*.toml`)
+    low_ctx = f"{info.rel_path} {clean_stem}".lower()
+    active_profiles = profiles if profiles is not None else get_default_profiles()
+    for rule in active_profiles.wavetable_rules:
+        if any(kw in low_ctx for kw in rule.keywords):
+            return ClassificationDecision(rule.target_folder, clean_fn, rule.source_tag, rule.reason)
+
     # Generic fallback for ANY third-party pack (Serum, Vital, Surge, custom wavetables):
     # inspect full relative path + clean stem so folder names like "Pads/", "Bass/", "Analog/" work!
-    low_ctx = f"{info.rel_path} {clean_stem}".lower()
     if any(k in low_ctx for k in ("lfo", "modulator")):
         return ClassificationDecision("09-Chirp-FX-Mod/2-Utility-LFO", clean_fn, source_tag, "Generic: LFO / Mod")
     if any(k in low_ctx for k in ("analog", "moog", "juno", "jupiter", "prophet", "sh101", "303", "vintage", "warm")):

@@ -42,24 +42,31 @@ jobs:
         shell: pwsh
         run: choco install ffmpeg --no-progress -y
 
-      - name: Verify no commercial audio blobs are tracked
+      - name: Verify no commercial audio blobs or internal ops docs are tracked
         shell: bash
         run: |
-          TRACKED=$(git ls-files '*.wav' '*.aif' '*.aiff' '*.flac' '*.eldrum' '*.elmulti')
+          TRACKED=$(git ls-files '*.wav' '*.aif' '*.aiff' '*.flac' '*.eldrum' '*.elmulti' 'HANDOFF_*.md' '*_BRIEF*.md' 'RESEARCH_*.md')
           if [ -n "$TRACKED" ]; then
-            echo "ERROR: Audio/mapping blobs must not be committed:"
+            echo "ERROR: Audio/mapping blobs or internal ops documents must not be committed:"
             echo "$TRACKED"
             exit 1
           fi
 
-      - name: Install package in editable mode
-        run: python -m pip install --upgrade pip && pip install -e .
+      - name: Install package and lint tools
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+
+      - name: Lint with ruff
+        run: ruff check src tests
 
       - name: CLI smoke test
-        run: tonverk-mgr --help
+        run: tonverk-mgr --help && tonverk-mgr --version
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
-      - name: Demo sandbox smoke test
-        run: python run.py demo --dir ./sandbox_tonverk
+      - name: Demo sandbox & JSON smoke test
+        run: |
+          python run.py demo --dir ./sandbox_tonverk
+          python run.py multi-audit -c ./sandbox_tonverk/sandbox_config.toml --json
+          python run.py wt-audit -c ./sandbox_tonverk/sandbox_config.toml --json
+          python run.py clean-sd --root ./sandbox_tonverk --dry-run --json

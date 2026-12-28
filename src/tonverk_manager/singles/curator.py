@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..wav_io import (
+    atomic_write_text,
     build_ffmpeg_resample_filter,
     clean_ascii_stem,
     cleanup_sd_hygiene,
@@ -590,7 +591,7 @@ def _transcode_single_sample(item: SinglePlanItem, dst_path: Path) -> bool:
     resamp = build_ffmpeg_resample_filter(TARGET_SAMPLE_RATE, codec=codec, ffmpeg_bin=ffmpeg)
 
     if is_loop:
-        f_parts = [f"highpass=f=10", f"volume={gain_db:.2f}dB", resamp]
+        f_parts = ["highpass=f=10", f"volume={gain_db:.2f}dB", resamp]
         if item.slice_sec:
             f_parts.append("afade=t=in:st=0:d=0.004")
             f_parts.append(f"afade=t=out:st={max(0.1, item.slice_sec - 0.005):.3f}:d=0.005")
@@ -672,7 +673,7 @@ def curate_single_player_library(
             dry_run=True,
             backup_dir=None,
             manifest_path=None,
-            clean_message="Dry-Run 模式（未寫入任何檔案）",
+            clean_message="Dry-Run mode (no files written)",
         )
 
     ss_root = single_samples_dir.expanduser().resolve()
@@ -756,10 +757,10 @@ def curate_single_player_library(
     # 4. SD Hygiene
     _removed_ds, clean_msg = cleanup_sd_hygiene(ss_root, clean_appledouble=clean_sd)
 
-    # 5. Write manifest
+    # 5. Write manifest atomically
     mpath = manifest_path.expanduser().resolve()
-    mpath.parent.mkdir(parents=True, exist_ok=True)
-    mpath.write_text(
+    atomic_write_text(
+        mpath,
         json.dumps(
             {
                 "created_at": datetime.now().isoformat(timespec="seconds"),
@@ -789,3 +790,64 @@ def curate_single_player_library(
         total_dst_bytes=total_bytes,
         clean_message=clean_msg,
     )
+
+
+def rollback_single_player_curation(
+    manifest_path: Path,
+    *,
+    dry_run: bool = False,
+) -> tuple[int, int]:
+    """Undo Single Player curation: remove newly written files and restore `2-Tonal/Basses` backup.
+
+    Returns (removed_curated_files, restored_basses_files).
+    """
+    mpath = manifest_path.expanduser().resolve()
+    if not mpath.is_file():
+        raise FileNotFoundError(f"Single Player curation manifest not found: {mpath}")
+
+    data = json.loads(mpath.read_text(encoding="utf-8"))
+    ss_root = Path(data["single_samples_dir"])
+    backup_dir_raw = data.get("backup_dir")
+    backup_dir = Path(backup_dir_raw) if backup_dir_raw else None
+
+    curated_rels = [entry["dst_rel"] for entry in data.get("files", [])]
+    backup_files: list[str] = []
+    if backup_dir and backup_dir.is_dir():
+        backup_files = [
+            p.relative_to(backup_dir).as_posix()
+            for p in sorted(backup_dir.rglob("*.wav"))
+            if p.is_file() and not p.name.startswith("._")
+        ]
+
+    if dry_run:
+        return len(curated_rels), len(backup_files)
+
+    removed = 0
+    for rel in curated_rels:
+        fp = ss_root / rel
+        if fp.is_file():
+            fp.unlink()
+            removed += 1
+
+    # Prune empty directories created during curation
+    for top in ("1-Drum hits", "2-Tonal/Leads", "5-Loops"):
+        tp = ss_root / top
+        if tp.is_dir():
+            for sub in sorted(tp.rglob("*"), reverse=True):
+                if sub.is_dir() and not any(sub.iterdir()):
+                    sub.rmdir()
+            if not any(tp.iterdir()):
+                tp.rmdir()
+
+    restored = 0
+    if backup_dir and backup_dir.is_dir():
+        basses_root = ss_root / "2-Tonal/Basses"
+        for rel in backup_files:
+            src = backup_dir / rel
+            dst = basses_root / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            restored += 1
+
+    cleanup_sd_hygiene(ss_root, clean_appledouble=True)
+    return removed, restored

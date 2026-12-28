@@ -8,13 +8,15 @@ import os
 import re
 import shutil
 import struct
+import tomllib
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 from ..exporters.tonverk import _format_toml_string
 from ..validator import clean_appledouble_files
-from ..wav_io import safe_replace
+from ..wav_io import atomic_write_text, safe_replace
 from .auditor import (
     InstrumentAudit,
     MultiAuditReport,
@@ -57,16 +59,63 @@ def _backup_instrument_dir(inst_dir: Path, backup_root_dir: Path) -> None:
         shutil.copy2(f, dst / f.name)
 
 
+def _safe_rename_path(old_path: Path, desired_path: Path) -> Path:
+    """Safely rename a file or directory on case-insensitive / NFD-normalizing filesystems.
+
+    Distinguishes same-inode case/Unicode collisions (using a two-step temporary rename)
+    from genuine collisions with a distinct existing path (allocating a unique sibling name).
+    """
+    if old_path == desired_path:
+        return old_path
+
+    target = desired_path
+    if target.exists():
+        try:
+            is_same = os.path.samefile(old_path, target)
+        except OSError:
+            is_same = False
+
+        if is_same:
+            tmp_path = old_path.parent / f".__tmp_rename_{os.getpid()}_{target.name}"
+            idx = 2
+            while tmp_path.exists():
+                tmp_path = old_path.parent / f".__tmp_rename_{os.getpid()}_{idx}_{target.name}"
+                idx += 1
+            old_path.rename(tmp_path)
+            tmp_path.rename(target)
+            return target
+
+        # Genuine collision with a different file or directory: allocate unique sibling name
+        if old_path.is_dir():
+            stem, suffix = target.name, ""
+        else:
+            stem, suffix = target.stem, target.suffix
+        idx = 2
+        while True:
+            cand = target.parent / f"{stem} ({idx}){suffix}"
+            if not cand.exists():
+                target = cand
+                break
+            idx += 1
+
+    old_path.rename(target)
+    return target
+
+
 def _rewrite_elmulti_references(
     elmulti_path: Path,
     *,
     new_name: str,
-    new_wav_filename: str,
+    new_wav_filename: str | None = None,
+    wav_renames: dict[str, str] | None = None,
 ) -> None:
-    """Update `name = '...'` and `sample = '...'` inside `.elmulti` preserving exact formatting."""
+    """Update `name = '...'` and `sample = '...'` inside `.elmulti` atomically.
+
+    Supports both single-WAV (`new_wav_filename`) and multi-WAV (`wav_renames` mapping
+    old WAV filenames to new ASCII filenames) without clobbering multi-zone mappings.
+    """
     text = elmulti_path.read_text(encoding="utf-8")
     toml_name = _format_toml_string(new_name)
-    toml_wav = _format_toml_string(new_wav_filename)
     text = re.sub(
         r"^name\s*=\s*(['\"]).*?\1",
         lambda _m: f"name = {toml_name}",
@@ -74,13 +123,59 @@ def _rewrite_elmulti_references(
         count=1,
         flags=re.MULTILINE,
     )
-    text = re.sub(
-        r"^sample\s*=\s*(['\"]).*?\1",
-        lambda _m: f"sample = {toml_wav}",
-        text,
-        flags=re.MULTILINE,
-    )
-    elmulti_path.write_text(text, encoding="utf-8")
+
+    if wav_renames is not None:
+        lookup: dict[str, str] = {}
+        for old_fn, new_fn in wav_renames.items():
+            for key in (
+                old_fn,
+                unicodedata.normalize("NFC", old_fn),
+                unicodedata.normalize("NFD", old_fn),
+                unicodedata.normalize("NFC", old_fn).lower(),
+            ):
+                lookup[key] = new_fn
+
+        def _replace_sample(match: re.Match[str]) -> str:
+            raw_line = match.group(0)
+            try:
+                parsed = tomllib.loads(raw_line)
+                cur_ref = parsed.get("sample")
+            except Exception:
+                return raw_line
+            if not isinstance(cur_ref, str):
+                return raw_line
+            # Preserve any relative subfolder prefix if present
+            if "/" in cur_ref:
+                prefix, base = cur_ref.rsplit("/", 1)
+            else:
+                prefix, base = "", cur_ref
+            mapped = (
+                lookup.get(base)
+                or lookup.get(unicodedata.normalize("NFC", base))
+                or lookup.get(unicodedata.normalize("NFD", base))
+                or lookup.get(unicodedata.normalize("NFC", base).lower())
+            )
+            if not mapped:
+                return raw_line
+            new_ref = f"{prefix}/{mapped}" if prefix else mapped
+            return f"sample = {_format_toml_string(new_ref)}"
+
+        text = re.sub(
+            r"^sample\s*=\s*(?:'[^']*'|\"(?:\\.|[^\"])*\")",
+            _replace_sample,
+            text,
+            flags=re.MULTILINE,
+        )
+    elif new_wav_filename is not None:
+        toml_wav = _format_toml_string(new_wav_filename)
+        text = re.sub(
+            r"^sample\s*=\s*(['\"]).*?\1",
+            lambda _m: f"sample = {toml_wav}",
+            text,
+            flags=re.MULTILINE,
+        )
+
+    atomic_write_text(elmulti_path, text, encoding="utf-8")
 
 
 def _rescale_float32_wav_inplace(
@@ -155,7 +250,7 @@ def _rescale_float32_wav_inplace(
 
         # Verify exact byte size preserved (proves zero sample count / trim offset drift!)
         if tmp_path.stat().st_size != wav_path.stat().st_size:
-            raise IOError(
+            raise OSError(
                 f"檔案大小不一致 ({tmp_path.stat().st_size} != {wav_path.stat().st_size})，中止替換：{wav_path}"
             )
         safe_replace(tmp_path, wav_path)
@@ -228,34 +323,35 @@ def fix_multisamples(
 
     for ia, new_name in rename_targets:
         old_dir = ia.dir_path
-        new_dir = old_dir.parent / new_name
-        # 1. Rename WAV file(s)
-        new_wav_name = f"{new_name}.wav"
+        # 1. Rename WAV file(s) safely (supports both single-WAV Auto-Sampler & multi-WAV elmconv/SFZ!)
+        wav_renames: dict[str, str] = {}
         if len(ia.wav_paths) == 1:
             old_wav = ia.wav_paths[0]
-            new_wav = old_dir / new_wav_name
-            if old_wav != new_wav:
-                old_wav.rename(new_wav)
-        # 2. Rewrite & rename .elmulti
+            desired_wav = old_dir / f"{new_name}.wav"
+            final_wav = _safe_rename_path(old_wav, desired_wav)
+            wav_renames[old_wav.name] = final_wav.name
+        else:
+            for old_wav in ia.wav_paths:
+                clean_wav_stem = sanitize_ascii_instrument_name(old_wav.stem)
+                desired_wav = old_dir / f"{clean_wav_stem}{old_wav.suffix.lower()}"
+                final_wav = _safe_rename_path(old_wav, desired_wav)
+                wav_renames[old_wav.name] = final_wav.name
+
+        # 2. Rewrite & rename .elmulti atomically using exact per-WAV mapping
         if ia.elmulti_path is not None:
             _rewrite_elmulti_references(
                 ia.elmulti_path,
                 new_name=new_name,
-                new_wav_filename=new_wav_name,
+                wav_renames=wav_renames,
             )
-            new_em = old_dir / f"{new_name}.elmulti"
-            if ia.elmulti_path != new_em:
-                ia.elmulti_path.rename(new_em)
-        # 3. Rename directory (handle case-insensitive / NFD collision via temp step if needed)
-        if old_dir != new_dir:
-            if new_dir.exists():
-                tmp_dir = old_dir.parent / f"__tmp_rename_{new_name}"
-                old_dir.rename(tmp_dir)
-                tmp_dir.rename(new_dir)
-            else:
-                old_dir.rename(new_dir)
-        renamed_dir_map[old_dir] = new_dir
-        rename_log.append({"old_name": ia.name, "new_name": new_name})
+            desired_em = old_dir / f"{new_name}.elmulti"
+            _safe_rename_path(ia.elmulti_path, desired_em)
+
+        # 3. Rename directory safely (handles both NFD/case collision and distinct sibling collision)
+        desired_dir = old_dir.parent / new_name
+        final_dir = _safe_rename_path(old_dir, desired_dir)
+        renamed_dir_map[old_dir] = final_dir
+        rename_log.append({"old_name": ia.name, "new_name": final_dir.name})
 
     peak_log: list[dict[str, object]] = []
     for ia in clip_targets:
@@ -281,13 +377,13 @@ def fix_multisamples(
                     }
                 )
 
-    clean_msg = "略過 macOS 幽靈檔清理"
+    clean_msg = "Skipped macOS ghost-file cleanup"
     if clean_sd:
         _ok, clean_msg = clean_appledouble_files(multi_dir)
 
     mpath = manifest_path.expanduser().resolve()
-    mpath.parent.mkdir(parents=True, exist_ok=True)
-    mpath.write_text(
+    atomic_write_text(
+        mpath,
         json.dumps(
             {
                 "created_at": datetime.now().isoformat(timespec="seconds"),
@@ -372,13 +468,13 @@ def organize_multisamples(
             }
         )
 
-    clean_msg = "略過 macOS 幽靈檔清理"
+    clean_msg = "Skipped macOS ghost-file cleanup"
     if clean_sd:
         _ok, clean_msg = clean_appledouble_files(root_res)
 
     mpath = manifest_path.expanduser().resolve()
-    mpath.parent.mkdir(parents=True, exist_ok=True)
-    mpath.write_text(
+    atomic_write_text(
+        mpath,
         json.dumps(
             {
                 "created_at": datetime.now().isoformat(timespec="seconds"),

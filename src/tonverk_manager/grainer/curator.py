@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..wav_io import (
+    atomic_write_text,
     build_ffmpeg_resample_filter,
     clean_ascii_stem,
     cleanup_sd_hygiene,
@@ -359,6 +360,17 @@ def plan_grainer_curation(
 
     seen_hashes: set[str] = set()
     used_dst_lower: set[str] = set()
+    # Pre-seed existing files inside single_samples_dir so repeated runs skip already-curated WAVs
+    if single_samples_dir.is_dir():
+        for existing in sorted(single_samples_dir.rglob("*.wav")):
+            if not existing.is_file() or existing.name.startswith("._"):
+                continue
+            rel_existing = existing.relative_to(single_samples_dir).as_posix()
+            used_dst_lower.add(rel_existing.lower())
+            try:
+                seen_hashes.add(quick_audio_sha256(existing))
+            except OSError:
+                pass
     library_matched_any = False
 
     for bucket in buckets:
@@ -679,7 +691,7 @@ def curate_grainer_library(
         return plan, GrainerCurateResult(
             dry_run=True,
             manifest_path=None,
-            clean_message="Dry-Run 模式（未寫入任何檔案）",
+            clean_message="Dry-Run mode (no files written)",
         )
 
     ss_root = single_samples_dir.expanduser().resolve()
@@ -724,8 +736,8 @@ def curate_grainer_library(
     _removed_ds, clean_msg = cleanup_sd_hygiene(ss_root, clean_appledouble=clean_sd)
 
     mpath = manifest_path.expanduser().resolve()
-    mpath.parent.mkdir(parents=True, exist_ok=True)
-    mpath.write_text(
+    atomic_write_text(
+        mpath,
         json.dumps(
             {
                 "created_at": datetime.now().isoformat(timespec="seconds"),

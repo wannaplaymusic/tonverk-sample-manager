@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..validator import clean_appledouble_files
-from ..wav_io import cleanup_sd_hygiene, file_sha256, resolve_unique_rel_path
+from ..wav_io import atomic_write_text, cleanup_sd_hygiene, file_sha256, resolve_unique_rel_path
 from .classifier import USER_CUSTOM_FOLDER, ClassificationDecision, classify_wavetable
 from .ref_auditor import RefAuditResult, audit_wavetable_references
 from .spec import (
@@ -79,6 +79,11 @@ def _is_already_organized_dir(name: str) -> bool:
     return bool(re.match(r"^\d{2}-", name))
 
 
+_SKIP_USER_SUBDIRS: frozenset[str] = frozenset(
+    {"Projects", "Presets", "Multi-sampled Instruments", "Drum Sets"}
+)
+
+
 def audit_wavetables(
     user_root: Path,
     wavetables_dir: Path,
@@ -87,23 +92,29 @@ def audit_wavetables(
     max_frames: int = MAX_NATIVE_FRAMES,
     include_raw_512: bool = True,
     extra_protected_dirs: tuple[str, ...] = (),
+    scan_entire_user: bool = False,
 ) -> AuditReport:
-    """Scan `/Volumes/TONVERK/User`, filter valid Wavefinder wavetables, dedup & plan taxonomy."""
+    """Scan wavetables_dir (or optionally all of user_root), filter valid wavetables, dedup & plan taxonomy."""
     user_root = user_root.expanduser().resolve()
     wavetables_dir = wavetables_dir.expanduser().resolve()
     report = AuditReport(user_root=user_root, wavetables_dir=wavetables_dir)
 
-    if not user_root.is_dir():
-        raise FileNotFoundError(f"找不到 User 根目錄：{user_root}")
+    scan_root = user_root if scan_entire_user else wavetables_dir
+    if not scan_root.is_dir():
+        raise FileNotFoundError(f"Scan directory not found: {scan_root}")
 
     scanned_top: Counter[str] = Counter()
     valid_top: Counter[str] = Counter()
     tier_counts: Counter[str] = Counter()
     valid_infos: list[WavetableInfo] = []
 
-    for root, dirs, files in os.walk(user_root):
-        dirs.sort()
+    for root, dirs, files in os.walk(scan_root):
         root_path = Path(root)
+        if scan_entire_user and root_path == user_root:
+            dirs[:] = sorted(d for d in dirs if d not in _SKIP_USER_SUBDIRS and not d.startswith("."))
+        else:
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+
         for fn in sorted(files):
             fp = root_path / fn
             if fn.startswith("._"):
@@ -119,24 +130,20 @@ def audit_wavetables(
             if ext not in AUDIO_EXTS:
                 continue
 
-            rel_user = str(fp.relative_to(user_root))
-            top = Path(rel_user).parts[0] if Path(rel_user).parts else "."
+            rel_scan = fp.relative_to(scan_root).as_posix()
+            top = Path(rel_scan).parts[0] if Path(rel_scan).parts else "."
             scanned_top[top] += 1
             report.total_audio_scanned += 1
 
             # Determine path relative to wavetables_dir if inside it, else relative to user_root
             try:
-                rel_wt = str(fp.relative_to(wavetables_dir))
+                rel_wt = fp.relative_to(wavetables_dir).as_posix()
                 inside_wt = True
             except ValueError:
-                rel_wt = rel_user
+                rel_wt = fp.relative_to(user_root).as_posix() if user_root in fp.parents else rel_scan
                 inside_wt = False
 
-            # Skip already-organized target folders if re-running audit on an organized library
-            # unless user wants to audit only legacy/inbox folders; wait: we inspect everything
-            # inside legacy folders and outside Wavetables!
             if inside_wt and Path(rel_wt).parts and _is_already_organized_dir(Path(rel_wt).parts[0]):
-                # Already in organized 00-..10- folder; skip planning re-migration
                 continue
 
             info = inspect_wavetable(fp, rel_wt, compute_hash=True)
@@ -250,7 +257,7 @@ def backup_wavetables_directory(wavetables_dir: Path, backup_dir: Path) -> tuple
             src_h = file_sha256(src)
             dst_h = file_sha256(dst)
             if src_h != dst_h:
-                raise IOError(f"備份雜湊校驗失敗：{rel} ({src_h} != {dst_h})")
+                raise OSError(f"備份雜湊校驗失敗：{rel} ({src_h} != {dst_h})")
             hashes[rel] = src_h
             copied += 1
     return copied, hashes
@@ -270,6 +277,7 @@ def organize_wavetables(
     cleanup_legacy: bool = True,
     clean_sd: bool = True,
     extra_protected_dirs: tuple[str, ...] = (),
+    scan_entire_user: bool = False,
 ) -> tuple[AuditReport, OrganizeResult]:
     """Run the full safe wavetable reorganization workflow."""
     report = audit_wavetables(
@@ -279,6 +287,7 @@ def organize_wavetables(
         max_frames=max_frames,
         include_raw_512=include_raw_512,
         extra_protected_dirs=extra_protected_dirs,
+        scan_entire_user=scan_entire_user,
     )
 
     if dry_run:
@@ -292,7 +301,7 @@ def organize_wavetables(
             removed_legacy_files=0,
             removed_ds_store=0,
             protected_rel_dirs=sorted(report.ref_audit.protected_rel_dirs),
-            clean_message="Dry-Run 模式（未執行任何磁碟寫入）",
+            clean_message="Dry-Run mode (no files modified)",
             total_src_bytes=sum(i.info.file_size for i in report.unique_planned),
             total_dst_bytes=0,
         )
@@ -420,7 +429,8 @@ def organize_wavetables(
         "files": manifest_entries,
         "backup_hashes": backup_hashes,
     }
-    manifest_out.write_text(
+    atomic_write_text(
+        manifest_out,
         json.dumps(manifest_payload, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )

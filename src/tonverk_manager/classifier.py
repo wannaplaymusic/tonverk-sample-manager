@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from typing import Iterable
+from collections.abc import Iterable
 
 from .audio_meta import detect_loop, inspect_wav
 from .config import AudioAnalysisConfig, DrumClassificationConfig, GenreConfig
@@ -114,7 +114,7 @@ class DrumClassifier:
                 # e.g. "1-Kick", "BD_01", "HH02", "CH-1", "Closed_Hat_03"
                 pattern_parts: list[str] = []
                 for kw_raw, kw_esc in zip(
-                    sorted(rule.keywords, key=len, reverse=True), escaped
+                    sorted(rule.keywords, key=len, reverse=True), escaped, strict=True
                 ):
                     if len(kw_raw) <= 2:
                         # Strict non-letter boundary for short abbreviations (bd, sd, hh, ch, oh)

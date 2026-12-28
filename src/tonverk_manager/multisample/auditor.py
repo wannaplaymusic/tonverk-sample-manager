@@ -41,6 +41,7 @@ class InstrumentAudit:
     max_velocity_layers: int = 1
     ref_locked: bool = False
     ref_projects: list[str] = field(default_factory=list)
+    ref_match_mode: str = ""  # "exact" | "heuristic" | ""
     nfc_nfd_mismatch: bool = False
     has_non_ascii: bool = False
     has_special_chars: bool = False
@@ -56,6 +57,13 @@ class MultiAuditReport:
     multi_dir: Path
     instruments: list[InstrumentAudit] = field(default_factory=list)
     ref_locked_names: set[str] = field(default_factory=set)
+
+    @property
+    def total_ram_bytes(self) -> int:
+        return sum(i.total_bytes for i in self.instruments)
+
+    def top_ram_instruments(self, limit: int = 10) -> list[InstrumentAudit]:
+        return sorted(self.instruments, key=lambda i: (-i.total_bytes, i.rel_dir.lower()))[:limit]
 
     @property
     def nfc_nfd_broken(self) -> list[InstrumentAudit]:
@@ -159,14 +167,38 @@ def _fast_probe_peak(path: Path, info: MultiWavInfo, zones: list[tuple[int | Non
 def find_project_referenced_instruments(
     user_root: Path,
     instrument_names: list[str],
-) -> dict[str, list[str]]:
+) -> tuple[dict[str, list[str]], dict[str, str]]:
     """Scan User/Projects and User/Presets for references to Multi-sampled Instruments.
 
-    Returns {instrument_dir_name: [list of referencing project/preset rel paths]}.
+    Uses exact path/full-name matching first, falling back to dual-anchor (head+tail)
+    matching for long compressed `.sst` names to avoid false locks between sibling
+    instruments sharing a 12-char prefix (e.g. `DN AMBIENT 1` vs `DN AMBIENT 2`).
+
+    Returns ({instrument_dir_name: [referencing rel paths]}, {instrument_dir_name: match_mode}).
     """
     refs: dict[str, list[str]] = {}
+    modes: dict[str, str] = {}
     if not user_root.is_dir():
-        return refs
+        return refs, modes
+
+    probes: list[tuple[str, tuple[bytes, ...], tuple[tuple[bytes, bytes], ...]]] = []
+    for name in instrument_names:
+        nfc = unicodedata.normalize("NFC", name)
+        nfd = unicodedata.normalize("NFD", name)
+        exact_tokens: list[bytes] = []
+        for form in dict.fromkeys((nfc, nfd)):
+            exact_tokens.append(f"/{form}/".encode())
+            exact_tokens.append(f"/{form}.elmulti".encode())
+            exact_tokens.append(form.encode("utf-8"))
+        # Dual-anchor fallback only for long names (>= 16 chars) split across LZ4/Snappy blocks
+        dual_anchors: list[tuple[bytes, bytes]] = []
+        if len(nfc) >= 16:
+            for form in dict.fromkeys((nfc, nfd)):
+                head = form[:12].encode("utf-8")
+                tail = form[-8:].encode("utf-8")
+                if head and tail and head != tail:
+                    dual_anchors.append((head, tail))
+        probes.append((name, tuple(exact_tokens), tuple(dual_anchors)))
 
     for sub in ("Projects", "Presets"):
         sdir = user_root / sub
@@ -181,13 +213,15 @@ def find_project_referenced_instruments(
                 continue
             if b"Multi-sampled" not in data and b".elmulti" not in data:
                 continue
-            rel = str(p.relative_to(user_root))
-            for name in instrument_names:
-                probe_nfc = unicodedata.normalize("NFC", name)[:12].encode("utf-8")
-                probe_nfd = unicodedata.normalize("NFD", name)[:12].encode("utf-8")
-                if probe_nfc in data or probe_nfd in data:
+            rel = p.relative_to(user_root).as_posix()
+            for name, exact_tokens, dual_anchors in probes:
+                if any(tok in data for tok in exact_tokens):
                     refs.setdefault(name, []).append(rel)
-    return refs
+                    modes[name] = "exact"
+                elif dual_anchors and any(h in data and t in data for h, t in dual_anchors):
+                    refs.setdefault(name, []).append(rel)
+                    modes.setdefault(name, "heuristic")
+    return refs, modes
 
 
 def _iter_instrument_dirs(multi_dir: Path) -> list[Path]:
@@ -219,15 +253,15 @@ def audit_multisamples(
     report = MultiAuditReport(user_root=user_root, multi_dir=multi_dir)
 
     if not multi_dir.is_dir():
-        raise FileNotFoundError(f"找不到 Multi-sampled Instruments 目錄：{multi_dir}")
+        raise FileNotFoundError(f"Multi-sampled Instruments directory not found: {multi_dir}")
 
     inst_dirs = _iter_instrument_dirs(multi_dir)
     all_names = [d.name for d in inst_dirs]
-    ref_map = find_project_referenced_instruments(user_root, all_names)
+    ref_map, ref_modes = find_project_referenced_instruments(user_root, all_names)
     report.ref_locked_names = set(ref_map.keys())
 
     for d in inst_dirs:
-        rel_dir = str(d.relative_to(multi_dir))
+        rel_dir = d.relative_to(multi_dir).as_posix()
         em_files = [
             f
             for f in sorted(d.iterdir())
@@ -250,26 +284,27 @@ def audit_multisamples(
             total_bytes=total_bytes,
             ref_locked=(d.name in ref_map),
             ref_projects=ref_map.get(d.name, []),
+            ref_match_mode=ref_modes.get(d.name, ""),
             has_non_ascii=(not d.name.isascii()),
             has_special_chars=bool(_SPECIAL_CHAR_RE.search(d.name)),
             is_large=(total_bytes > large_mb_threshold * 1024 * 1024),
         )
         if ia.has_non_ascii:
-            ia.issues.append("檔名含非 ASCII 字元")
+            ia.issues.append("Non-ASCII filename")
         if ia.has_special_chars:
-            ia.issues.append("檔名含特殊符號（如 %）")
+            ia.issues.append("Risky symbol in filename (e.g. %)")
         if ia.is_large:
-            ia.issues.append(f"超大單檔 ({total_bytes / (1024 * 1024):.1f} MB)")
+            ia.issues.append(f"Large RAM footprint ({total_bytes / (1024 * 1024):.1f} MB)")
 
         if ia.elmulti_path is None:
-            ia.issues.append("缺少 .elmulti 檔")
+            ia.issues.append("Missing .elmulti file")
             report.instruments.append(ia)
             continue
 
         try:
             data = tomllib.loads(ia.elmulti_path.read_text(encoding="utf-8", errors="replace"))
         except Exception as exc:
-            ia.issues.append(f"TOML 解析失敗: {exc}")
+            ia.issues.append(f"TOML parse error: {exc}")
             report.instruments.append(ia)
             continue
 
@@ -290,10 +325,10 @@ def audit_multisamples(
                         # Check if file exists case/unicode-insensitively on macOS
                         if (d / sref).is_file():
                             ia.nfc_nfd_mismatch = True
-                            if "macOS NFD vs Linux NFC 編碼斷鏈" not in ia.issues:
-                                ia.issues.append("macOS NFD vs Linux NFC 編碼斷鏈")
+                            if "macOS NFD vs Linux NFC link mismatch" not in ia.issues:
+                                ia.issues.append("macOS NFD vs Linux NFC link mismatch")
                         else:
-                            ia.issues.append(f"找不到音檔: {sref}")
+                            ia.issues.append(f"Missing WAV file: {sref}")
                     zones_by_wav.setdefault(sref, []).append(
                         (sl.get("trim-start"), sl.get("trim-end"))
                     )
@@ -305,11 +340,11 @@ def audit_multisamples(
                 continue
             winfo = parse_multi_wav_info(wp)
             if winfo is None:
-                ia.issues.append(f"無效 WAV: {sref}")
+                ia.issues.append(f"Invalid WAV: {sref}")
                 continue
-            for ts, te in zlist:
+            for _ts, te in zlist:
                 if te is not None and te >= winfo.total_frames:
-                    ia.issues.append(f"trim-end 越界 ({te} >= {winfo.total_frames})")
+                    ia.issues.append(f"trim-end out of bounds ({te} >= {winfo.total_frames})")
                     break
             if check_peaks:
                 pk = (
@@ -323,7 +358,7 @@ def audit_multisamples(
         ia.probe_peak = max_pk
         if max_pk > clip_threshold:
             ia.is_clipped = True
-            ia.issues.append(f"32-bit float 峰值爆表 ({max_pk:.3f})")
+            ia.issues.append(f"32-bit float peak clipping ({max_pk:.3f})")
 
         report.instruments.append(ia)
 

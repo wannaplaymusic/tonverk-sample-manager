@@ -10,12 +10,13 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import datetime, timezone
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Iterable
 
 from .config import ScanConfig
 from .models import SampleEntry
+from .wav_io import atomic_write_text
 
 _NATURAL_SPLIT_RE = re.compile(r"(\d+)")
 
@@ -133,12 +134,13 @@ def save_catalog(
     entry_list = list(entries)
     payload = {
         "schema_version": 1,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "source_root": str(source_root),
         "total_samples": len(entry_list),
         "samples": [e.to_dict() for e in entry_list],
     }
-    catalog_path.write_text(
+    atomic_write_text(
+        catalog_path,
         json.dumps(payload, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )

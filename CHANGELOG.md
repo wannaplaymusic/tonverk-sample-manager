@@ -3,6 +3,29 @@
 All notable changes to **Tonverk Sample Manager** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-28
+
+### Security & Data Safety
+- **Multi-WAV `.elmulti` Safe Rename**: `multi-fix` now builds an exact per-WAV filename mapping so multi-file `.elmulti` instruments (such as SFZ/EXS24 conversions from `elmconv`) rename cleanly without clobbering key-zone references.
+- **Collision-Safe Directory Renaming**: `_safe_rename_path` uses `os.path.samefile()` to distinguish same-inode case/NFD collisions from distinct sibling directories, preventing partial `__tmp_rename_*` states or silent overwrites.
+- **Comprehensive exFAT Atomic Writes**: Extended `atomic_write_text` (`fsync` + retry replace) across `.elmulti` edits, `catalog.json`, and all migration/fix/curation JSON manifests.
+- **Scoped Wavetable Scanning**: `wt-audit` and `wt-organize` now scan `wavetables_dir` by default (preventing accidental ingestion of mono hits from `Single Samples/` or `Recordings/`), with explicit `--scan-entire-user` opt-in.
+- **CI Hygiene & Lint Gate**: Added `ruff check src tests`, sensitive ops file guard, and `--json` smoke verification to GitHub Actions CI.
+
+### Added
+- **OS 1.5.2 Multisample RAM Footprint Audit**: `multi-audit` now reports total WAV footprint and Top 10 heaviest `.elmulti` instruments to help diagnose Tonverk OS 1.5.2 RAM pressure.
+- **English-Default CLI & GUI i18n**: Switched default CLI and PySide6 GUI output to clean English with `--lang zh-TW` / `TONVERK_LANG=zh-TW` and a live `EN / 繁體中文` GUI toggle.
+- **Machine-Readable `--json` Output**: Added `--json` flag to `multi-audit`, `wt-audit`, `clean-sd`, and `validate` for ecosystem interoperability.
+- **GUI Read-Only SD Health Dashboard & Full SD Ghost Cleaner**: Added a read-only SD Health Dashboard tab (Multi Player RAM/diagnostics + Wavefinder tiers + copy-CLI buttons) and full-card ghost cleanup + safe eject buttons in the Validator tab.
+- **Single Player Rollback (`single-rollback`)**: Added one-click undo for `single-curate` restoring `2-Tonal/Basses` from local cold backups.
+- **External TOML Rule Profiles (`profiles/*.toml`)**: Zero-dependency `tomllib` profile loader so community users can add custom wavetable/multisample pack rules without editing Python code.
+
+### Fixed
+- **Wavefinder `WAVE_FORMAT_EXTENSIBLE` (65534) Support**: Accepted valid mono PCM and 32-bit IEEE float Extensible wavetables exported by Windows DAWs and Tonverk.
+- **True SHA-256 Deduplication**: Upgraded Drum Kit `inspect_wav()` content fingerprinting from 64 KB SHA-1 to full/multi-region SHA-256 matching documentation claims.
+- **Ref-Lock Precision**: Replaced 12-char prefix matching in `find_project_referenced_instruments` with exact-first + dual-anchor matching to stop sibling instruments (e.g., `DN AMBIENT 1` vs `DN AMBIENT 2`) from falsely locking each other.
+- **GUI & CLI Hardening**: Fixed cross-drive `relative_to_output` preview crash in GUI, eliminated search-filter invisible-selection surprises, added graceful `QThread` interruption checks, fixed `config.py` `path_mode` fallback mismatch, expanded `container_folders` in `inspect-genres`, added `--source`/`--single-samples-dir` overrides to `grainer-curate`/`single-curate`, and enabled incremental dedup in `grainer-curate`.
+
 ## [0.2.1] - 2026-12-24
 
 ### Changed

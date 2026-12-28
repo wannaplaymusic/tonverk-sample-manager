@@ -5,7 +5,7 @@
 [![CI](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![CLI: Zero Dependencies](https://img.shields.io/badge/CLI-zero%20dependencies-brightgreen.svg)](pyproject.toml)
-[![Tonverk OS](https://img.shields.io/badge/Tonverk%20OS-1.3%20%E2%80%93%201.5%2B-E6482E.svg)](#machine-support-matrix)
+[![Tonverk OS](https://img.shields.io/badge/Tonverk%20OS-1.3%20%E2%80%93%201.5.2%2B-E6482E.svg)](#machine-support-matrix)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 **A practical, local-first CLI & desktop toolkit for organizing, auditing, repairing, and normalizing Elektron Tonverk SD card libraries—without breaking your existing Projects.**
@@ -20,15 +20,29 @@ Built out of real hardware friction (macOS `._*` ghost files, macOS NFD vs. Linu
 
 ---
 
+## Ecosystem Complementarity (Works Alongside Overlook, elmconv & Modwerk)
+
+**Tonverk Sample Manager** does **not** try to replace visual transfer tools or format converters—it serves as your **offline, zero-dependency SD card health auditor, macOS ghost cleaner, and non-destructive normalizer**:
+
+| Community Tool | Primary Job | How Tonverk Sample Manager Complements It |
+| :--- | :--- | :--- |
+| **Overlook for Tonverk** | Visual kit/instrument/wavetable writing to SD card | Run `clean-sd --all`, Wavefinder zero-SRC decimation, and `validate` before/after transfers |
+| **elmconv** | Converting EXS24 / SFZ libraries into `.elmulti` | Run `multi-audit` (OS 1.5.2 RAM footprint + NFD/clipping check) & multi-WAV-safe `multi-fix` |
+| **Modwerk** | Community extensions & advanced modifications | Orthogonal & safe: touches only standard `User/` folders, strictly preserves `.system/` & `Elektron/` |
+| **Tonverk Sample Manager** | **SD Card Health Gatekeeper & Cleaner** | 30-second sandbox (`demo`), full-card `._*` cleanup + `--eject`, Ref-Lock protection, `--json` audits |
+
+---
+
 ## Why This Exists (Before vs. After)
 
 | Hardware Pain Point on Tonverk | Without This Tool | With Tonverk Sample Manager |
 | :--- | :--- | :--- |
-| **Broken `.elmulti` instruments** | macOS decomposes `Å`/`Ä`/`Ö` to NFD on exFAT while `.elmulti` stores NFC → Linux reports *"File not found"* | `multi-audit` / `multi-fix` catches & converts to pure ASCII while **Ref-Locking** active `User/Projects/*.sst` |
+| **Broken `.elmulti` instruments** | macOS decomposes `Å`/`Ä`/`Ö` to NFD on exFAT while `.elmulti` stores NFC → Linux reports *"File not found"* | `multi-audit` / `multi-fix` repairs both single-WAV & multi-WAV `.elmulti` to pure ASCII while **Ref-Locking** active `User/Projects/*.sst` |
+| **OS 1.5.2 Multisample RAM pressure** | Oversized 128 MB+ auto-sampled patches silently bloat project RAM | `multi-audit` reports total WAV footprint & **Top 10 heaviest `.elmulti` instruments** (read-only, `--json` supported) |
 | **32-bit float Auto-Sampler clipping** | Recorded zones peaking > `+6 to +10 dBFS` overload FX sends | Lossless fixed-gain rescale to `-1.0 dBFS` with **exact same sample count** (zero `trim-start`/`trim-end` drift) |
-| **Wavefinder wavetable pitfalls** | 256-frame Serum tables waste 4× disk; 8×512 raw hardware banks without `_wt512r` play **2 octaves too high** | Zero-SRC normalization to **≤64 frames / 48 kHz header / 32-bit float / stripped `clm ` / DC offset removed** + automatic `_wt512r` tagging |
+| **Wavefinder wavetable pitfalls** | 256-frame Serum tables waste 4× disk; 8×512 raw hardware banks without `_wt512r` play **2 octaves too high** | Zero-SRC normalization to **≤64 frames / 48 kHz header / 32-bit float / stripped `clm ` / DC offset removed** + automatic `_wt512r` tagging (supports `WAVE_FORMAT_EXTENSIBLE`) |
 | **Hundreds of loose drum WAVs** | Manually mapping 8-slot Subtrack kits is tedious; loops sneak into one-shot kits | 4-signal One-Shot vs. Loop filter + SHA-256 dedup → auto-generated `.eldrum` kits + link validator |
-| **macOS exFAT clutter** | Finder leaves hundreds of `._*` AppleDouble ghost files in hardware browsers | Automatic `.DS_Store` removal & `dot_clean -m` (native unlink fallback on Windows/Linux) |
+| **macOS exFAT clutter** | Finder leaves hundreds of `._*` AppleDouble ghost files in hardware browsers | Fast `scandir` full-card cleanup (`clean-sd --all --eject`) with 0-left verification (native unlink on Win/Linux) |
 
 ---
 
@@ -51,13 +65,13 @@ flowchart LR
 
 | Tonverk Machine | CLI Support | Desktop GUI (`app.py`) | OS Support | Extra Dependency |
 | :--- | :---: | :---: | :--- | :--- |
-| **Subtracks (Drum Sets `.eldrum`)** | ✅ Full | ✅ Full (Swiss Darkroom UI, 1–8 audition*) | macOS / Windows / Linux | None (`PySide6` LGPLv3 for GUI) |
-| **Wavefinder / Waveswarmer** | ✅ Full | 🗺️ Planned (v0.3) | macOS / Windows / Linux | None (pure Python stdlib) |
-| **Multi Player (`.elmulti`)** | ✅ Full | 🗺️ Planned (v0.3) | macOS / Windows / Linux | None (pure Python stdlib) |
+| **Subtracks (Drum Sets `.eldrum`)** | ✅ Full | ✅ Full (EN/繁中 UI, 1–8 audition*, full SD cleaner) | macOS / Windows / Linux | None (`PySide6` LGPLv3 for GUI) |
+| **Wavefinder / Waveswarmer** | ✅ Full (`--json`) | ✅ Read-Only SD Health Dashboard + Copy CLI | macOS / Windows / Linux | None (pure Python stdlib) |
+| **Multi Player (`.elmulti`)** | ✅ Full (`--json`) | ✅ Read-Only RAM & Health Dashboard + Copy CLI | macOS / Windows / Linux | None (pure Python stdlib) |
 | **Grainer** | ✅ Full | 🗺️ CLI only | macOS / Windows / Linux | `ffmpeg` (external CLI) |
-| **Single Player & OS 1.5 Stretcher** | ✅ Full | 🗺️ CLI only | macOS / Windows / Linux | `ffmpeg` (external CLI) |
+| **Single Player & OS 1.5 Stretcher** | ✅ Full (`single-rollback`) | 🗺️ CLI only | macOS / Windows / Linux | `ffmpeg` (external CLI) |
 
-*\*Desktop GUI supports cross-platform zero-dependency WAV audition (`afplay` on macOS, `paplay`/`aplay`/`ffplay` on Linux, `ffplay`/`winsound` on Windows). English GUI i18n is planned for v0.3. See the [Complete User Manual](docs/USER_MANUAL.md) for every flag, `config.toml` option, and SOP.*
+*\*Desktop GUI defaults to English with a live `EN / 繁體中文` toggle and cross-platform zero-dependency WAV audition (`afplay` on macOS, `paplay`/`aplay`/`ffplay` on Linux, `ffplay`/`winsound` on Windows). CLI defaults to English (`--lang zh-TW` or `TONVERK_LANG=zh-TW` for Traditional Chinese). See the [Complete User Manual](docs/USER_MANUAL.md) for every flag, `config.toml` option, and SOP.*
 
 ---
 
@@ -130,9 +144,15 @@ python3 run.py multi-fix
 python3 run.py multi-organize
 python3 run.py multi-rollback --dry-run
 
-# Curate & transcode (48 kHz) Grainer and Single Player / Stretcher samples
+# Curate & transcode (48 kHz) Grainer and Single Player / Stretcher samples (with rollback)
 python3 run.py grainer-curate
 python3 run.py single-curate
+python3 run.py single-rollback --dry-run
+
+# Machine-readable JSON audits (for scripting & ecosystem integration)
+python3 run.py multi-audit --json
+python3 run.py wt-audit --json
+python3 run.py clean-sd --all --dry-run --json
 
 # Clean macOS ._* / .DS_Store / __MACOSX ghost files (single dir or full SD card)
 python3 run.py clean-sd                   # Clean Drum Sets output dir
@@ -185,13 +205,11 @@ Yes—all CLI commands run on macOS, Windows, and Linux with Python 3.11+. On no
 
 ---
 
-## Roadmap & Contributing
+## Roadmap, Custom Profiles & Community Resources
 
-Planned community-driven milestones (PRs and feedback very welcome — see [CONTRIBUTING.md](CONTRIBUTING.md)):
-
-- **v0.3 GUI Parity & i18n**: English default UI, cross-platform `QtMultimedia` audition, plus dedicated GUI tabs for **Multi Player Audit/Fix** and **Wavefinder Wavetable Normalizer**.
-- **TOML Profile Plugins**: Externalize wavetable/grainer/multisample rules into shareable `profiles/**/*.toml` files so non-programmers can contribute pack rules via PR.
-- **Ecosystem Interoperability**: `SFZ` / `Decent Sampler` → `.elmulti` converter, `Surge XT (.wt)` / `Vital` → Wavefinder converter, and additional `BaseExporter` targets (Octatrack, Digitakt II, Ableton Drum Rack).
+- **Custom Rule Profiles**: Drop `.toml` files into [`profiles/`](profiles/README.md) to classify your own synth/wavetable packs without editing Python code.
+- **v0.4 Ecosystem Exporters**: Community-requested `BaseExporter` targets (Digitakt II, Octatrack, Ableton Drum Rack) — PRs welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+- **Prefer a ZIP download + 1-page SD Card Rescue Cheat Sheet?** Grab the free `$0+` release bundle & update notifications on [Gumroad](https://unclerm.gumroad.com/l/tonverk-sample-manager?utm_source=github_readme) (optional Swiss telemetry templates: [p5.js pack](https://unclerm.gumroad.com/l/um-tm01-swiss-p5js?utm_source=github_readme) · [4K render service](https://unclerm.gumroad.com/l/um-taa01-telemetry-service?utm_source=github_readme)).
 
 Run the test suite:
 

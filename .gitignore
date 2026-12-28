@@ -18,6 +18,11 @@ sandbox_tonverk/
 # Personal local config (copy config.example.toml -> config.toml)
 config.toml
 
+# Internal ops / strategy / handoff notes (NEVER commit to public repo!)
+HANDOFF_*.md
+*_BRIEF*.md
+RESEARCH_*.md
+
 # Python build & cache
 __pycache__/
 *.py[cod]

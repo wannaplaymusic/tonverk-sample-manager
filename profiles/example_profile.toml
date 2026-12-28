@@ -1,0 +1,22 @@
+# Copy this template to `profiles/my_synths.toml` (files starting with `example_` are ignored).
+
+[profile]
+name = "Example Hardware & Synth Pack"
+
+[[wavetables.rules]]
+target_folder = "01-Analog"
+keywords = ["prophet", "ob6", "juno"]
+reason = "Custom profile: Analog polysynth wavetables"
+source_tag = "CUSTOM"
+
+[[wavetables.rules]]
+target_folder = "04-Digital-LoFi"
+keywords = ["hydrasynth", "waldoch", "ppg"]
+reason = "Custom profile: Digital wavetables"
+source_tag = "CUSTOM"
+
+[[multisamples.rules]]
+target_parent = "4-Instruments/2-Pad-Atmos"
+source_synth = "Hydrasynth"
+keywords = ["hydra ", "hs "]
+reason = "Custom profile: Hydrasynth multisamples"

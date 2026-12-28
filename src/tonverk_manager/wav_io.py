@@ -230,15 +230,45 @@ def file_sha256(path: Path, *, chunk_size: int = 65536) -> str:
 
 
 def quick_audio_sha256(path: Path) -> str:
-    """Fast fingerprint hashing file size + head 64 KB + middle 64 KB (24 hex chars)."""
+    """Fast SHA-256 fingerprint hashing file size + head 64 KB + middle 64 KB + tail 32 KB (24 hex chars)."""
     h = hashlib.sha256()
     sz = path.stat().st_size
-    h.update(str(sz).encode())
+    h.update(struct.pack("<Q", sz))
     with path.open("rb") as f:
-        h.update(f.read(65536))
-        if sz > 131072:
+        if sz <= 2 * 1024 * 1024:
+            while chunk := f.read(65536):
+                h.update(chunk)
+        else:
+            h.update(f.read(65536))
             f.seek(sz // 2)
             h.update(f.read(65536))
+            f.seek(max(0, sz - 32768))
+            h.update(f.read(32768))
+    return h.hexdigest()[:24]
+
+
+def wav_data_sha256(path: Path, data_offset: int, data_size: int) -> str:
+    """Compute SHA-256 fingerprint over WAV PCM payload (full payload <=2 MB; head+mid+tail for larger)."""
+    h = hashlib.sha256()
+    h.update(struct.pack("<Q", data_size))
+    with path.open("rb") as f:
+        if data_size <= 2 * 1024 * 1024:
+            f.seek(data_offset)
+            remaining = data_size
+            while remaining > 0:
+                chunk = f.read(min(65536, remaining))
+                if not chunk:
+                    break
+                h.update(chunk)
+                remaining -= len(chunk)
+        else:
+            f.seek(data_offset)
+            h.update(f.read(min(65536, data_size)))
+            f.seek(data_offset + data_size // 2)
+            h.update(f.read(min(65536, data_size - data_size // 2)))
+            tail_len = min(32768, data_size)
+            f.seek(data_offset + data_size - tail_len)
+            h.update(f.read(tail_len))
     return h.hexdigest()[:24]
 
 
@@ -346,7 +376,7 @@ def cleanup_sd_hygiene(root: Path, *, clean_appledouble: bool = True) -> tuple[i
     if clean_appledouble:
         _ok, clean_msg = clean_appledouble_files(root)
         return removed_ds, clean_msg
-    return removed_ds, "略過 macOS 幽靈檔清理"
+    return removed_ds, "Skipped macOS ghost-file cleanup"
 
 
 @lru_cache(maxsize=4)

@@ -89,7 +89,7 @@ def validate_eldrum_directory(drum_sets_dir: Path) -> ValidationReport:
     root = drum_sets_dir.expanduser().resolve()
     report = ValidationReport()
     if not root.is_dir():
-        raise FileNotFoundError(f"找不到 Drum Sets 目錄：{root}")
+        raise FileNotFoundError(f"Drum Sets directory not found: {root}")
 
     for path in sorted(root.rglob("*")):
         if not path.is_file():
@@ -136,12 +136,12 @@ def clean_appledouble_files(target_dir: Path) -> tuple[bool, str]:
     """Clean macOS `._*` AppleDouble ghost files using `dot_clean -m` (or fast scandir unlink fallback)."""
     root = target_dir.expanduser().resolve()
     if not root.is_dir():
-        return False, f"目錄不存在：{root}"
+        return False, f"Directory not found: {root}"
 
     before = scan_sd_ghost_files(root, include_ds_store=False, include_macosx_dirs=False)
     before_count = len(before.appledouble_files)
     if before_count == 0:
-        return True, "無發現 ._* 幽靈檔（0 個）"
+        return True, "No ._* ghost files found (0)"
 
     if sys.platform == "darwin":
         dot_clean = shutil.which("dot_clean")
@@ -154,7 +154,7 @@ def clean_appledouble_files(target_dir: Path) -> tuple[bool, str]:
             after = scan_sd_ghost_files(root, include_ds_store=False, include_macosx_dirs=False)
             removed = max(0, before_count - len(after.appledouble_files))
             if proc.returncode == 0:
-                return True, f"dot_clean 完成（清理了 {removed} 個 ._* 幽靈檔）"
+                return True, f"dot_clean completed (removed {removed} ._* ghost files)"
 
     # Fallback: remove `._*` files directly using the already-scanned list
     removed = 0
@@ -166,7 +166,7 @@ def clean_appledouble_files(target_dir: Path) -> tuple[bool, str]:
             removed += 1
         except OSError:
             pass
-    return True, f"已直接移除 {removed} 個 ._* 幽靈檔"
+    return True, f"Removed {removed} ._* ghost files via direct unlink"
 
 
 def _stat_sizes(entry: os.DirEntry[str]) -> tuple[int, int]:
@@ -194,7 +194,7 @@ def scan_sd_ghost_files(
     """
     root = target_dir.expanduser().resolve()
     if not root.is_dir():
-        raise FileNotFoundError(f"找不到目標目錄：{root}")
+        raise FileNotFoundError(f"Target directory not found: {root}")
 
     report = GhostScanReport(root=root)
     top_counts: Counter[str] = Counter()
@@ -353,8 +353,8 @@ def eject_volume(target_dir: Path) -> tuple[bool, str]:
             )
             msg = (proc.stdout or proc.stderr).strip()
             if proc.returncode == 0:
-                return True, msg or f"已安全退出 {root}"
-            return False, msg or f"退出失敗（returncode={proc.returncode}）"
-        return False, "找不到 diskutil，請於 Finder 手動安全退出 SD 卡。"
+                return True, msg or f"Safely ejected {root}"
+            return False, msg or f"Eject failed (returncode={proc.returncode})"
+        return False, "diskutil not found; please eject the SD card manually."
 
-    return False, f"已同步磁碟快取；目前作業系統 ({sys.platform}) 請手動安全退出 {root}。"
+    return False, f"Synced disk buffers; please eject {root} manually on {sys.platform}."
