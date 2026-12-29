@@ -704,8 +704,8 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     print("-" * 72)
     print("Works alongside Overlook & elmconv as your read-only SD card auditor,")
     print("macOS ._* ghost cleaner, and non-destructive normalizer (MIT, unofficial).")
-    print("  • Free ZIP releases & 1-page SD rescue guide : https://unclerm.gumroad.com/l/tonverk-sample-manager?utm_source=cli_demo")
-    print("  • Optional 4K Swiss telemetry visuals        : https://unclerm.gumroad.com/l/um-tm01-swiss-p5js?utm_source=cli_demo")
+    print("  • Source & Releases : https://github.com/wannaplaymusic/tonverk-sample-manager")
+    print("  • Full User Manual  : docs/USER_MANUAL.md (EN) | docs/USER_MANUAL.zh-TW.md (繁中)")
     print("-" * 72)
     return 0
 

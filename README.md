@@ -209,7 +209,7 @@ Yes—all CLI commands run on macOS, Windows, and Linux with Python 3.11+. On no
 
 - **Custom Rule Profiles**: Drop `.toml` files into [`profiles/`](profiles/README.md) to classify your own synth/wavetable packs without editing Python code.
 - **v0.4 Ecosystem Exporters**: Community-requested `BaseExporter` targets (Digitakt II, Octatrack, Ableton Drum Rack) — PRs welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
-- **Prefer a ZIP download + 1-page SD Card Rescue Cheat Sheet?** Grab the free `$0+` release bundle & update notifications on [Gumroad](https://unclerm.gumroad.com/l/tonverk-sample-manager?utm_source=github_readme) (optional Swiss telemetry templates: [p5.js pack](https://unclerm.gumroad.com/l/um-tm01-swiss-p5js?utm_source=github_readme) · [4K render service](https://unclerm.gumroad.com/l/um-taa01-telemetry-service?utm_source=github_readme)).
+- **Releases & Offline Manual**: Download tagged releases from [GitHub Releases](https://github.com/wannaplaymusic/tonverk-sample-manager/releases) and read the full SOP in [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md).
 
 Run the test suite:
 
