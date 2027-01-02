@@ -1,0 +1,88 @@
+name: Release (Cross-Platform Standalone Bundles + Embedded FFmpeg)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip && python -m pip install "pyinstaller>=6.10"
+
+      - name: Install FFmpeg to embed in Release bundle
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            which ffmpeg || brew install ffmpeg
+          elif [ "$RUNNER_OS" = "Linux" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          elif [ "$RUNNER_OS" = "Windows" ]; then
+            choco install ffmpeg --no-progress -y
+          fi
+
+      - name: Build standalone Local Web Workbench with bundled FFmpeg
+        run: python packaging/build_release.py
+
+      - name: Smoke-test built standalone executable (--version)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ./dist/TonverkSampleManager/TonverkSampleManager.exe --version
+          else
+            ./dist/TonverkSampleManager/TonverkSampleManager --version
+          fi
+
+      - name: Upload Release archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tonverk-release-${{ matrix.os }}
+          path: dist/release/*
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all platform archives
+        uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release_assets/*
+          generate_release_notes: true
+          body: |
+            ## Tonverk Sample Manager — Standalone Local Web Workbench (Zero-Install + Bundled FFmpeg)
+
+            Download the archive for your OS, unzip it, and run `TonverkSampleManager` (opens automatically in your default browser on `127.0.0.1` — 100% offline, supports EN / 繁體中文 / 日本語 and 16/24/32-bit WAV audition).
+
+            > **First-Launch Note (Unsigned Open-Source Build)**
+            > - **macOS**: Right-click `TonverkSampleManager` -> **Open** (or allow in *System Settings -> Privacy & Security*).
+            > - **Windows**: Click **More info -> Run anyway** if SmartScreen prompts.

@@ -1,6 +1,6 @@
 # Tonverk Sample Manager（日本語ガイド）
 
-🌐 [English](README.md) | [繁體中文](README.zh-TW.md) | **日本語**
+🌐 [English](README.md) | [繁體中文](README.zh-TW.md) | **日本語** | 📖 **[日本語マニュアル](docs/USER_MANUAL.ja.md)** | 📖 **[User Manual (EN)](docs/USER_MANUAL.md)**
 
 **Elektron Tonverk の SD カード音源ライブラリを、既存プロジェクトを壊さずに整理・監査・修復・正規化するためのローカル完結型 Python CLI / PySide6 GUI ツールキット（MIT ライセンス）。**
 
@@ -24,12 +24,21 @@
 
 ---
 
-## 30秒・ノーリスク体験（SDカード不要）
+## 30秒・ノーリスク体験（ローカル Web ワークベンチ / CLI）
+
+**Python 不要のスタンドアロン版**：[GitHub Releases](https://github.com/wannaplaymusic/tonverk-sample-manager/releases) から macOS / Windows / Linux 版（**FFmpeg 同梱**）をダウンロードして解凍・実行するだけで、ブラウザ上に 100% オフラインの日本語ワークベンチ（`127.0.0.1`・全5マシン対応・16/24/32-bit WAV試聴対応・デモサンドボックス内蔵）が自動起動します。
+
+ソースコードから外部依存ゼロで直接起動する場合：
 
 ```bash
 git clone https://github.com/wannaplaymusic/tonverk-sample-manager.git
 cd tonverk-sample-manager
-python3 run.py demo
+
+# ローカル Web ワークベンチを起動（ブラウザ自動起動・日本語対応）
+python3 run.py --lang ja web
+
+# または CLI で仮想サンドボックスを体験（SDカード不要）
+python3 run.py --lang ja demo
 ```
 
 実機 SD カードを接続した後の読み取り専用診断：
@@ -46,6 +55,7 @@ python3 run.py clean-sd --dry-run
 
 ## 詳細ドキュメント・関連リンク
 
+- 詳細マニュアル（日本語）：[docs/USER_MANUAL.ja.md](docs/USER_MANUAL.ja.md)
 - 詳細マニュアル（英語）：[docs/USER_MANUAL.md](docs/USER_MANUAL.md)
 - 詳細マニュアル（繁体字中国語）：[docs/USER_MANUAL.zh-TW.md](docs/USER_MANUAL.zh-TW.md)
 - 作者（Uncler M）日本語公式ページ：[wannaplaymusic.github.io/unclerm-sync/ja/](https://wannaplaymusic.github.io/unclerm-sync/ja/)

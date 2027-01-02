@@ -14,15 +14,6 @@ if str(SRC_DIR) not in sys.path:
 
 def main() -> int:
     config_path = ROOT_DIR / "config.toml"
-    if not config_path.is_file():
-        print(
-            "[Tonverk Sample Manager] Missing config.toml.\n"
-            "  Run `python3 run.py init` (auto-detects your Tonverk SD card)\n"
-            "  or copy the example file: `cp config.example.toml config.toml`",
-            file=sys.stderr,
-        )
-        return 1
-
     try:
         from tonverk_manager.gui import launch_app
     except ModuleNotFoundError as exc:

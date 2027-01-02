@@ -1,6 +1,6 @@
 # Tonverk Sample Manager
 
-🌐 **English** | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | 📖 **[Complete User Manual (EN)](docs/USER_MANUAL.md)** | 📖 **[完整操作手冊 (繁中)](docs/USER_MANUAL.zh-TW.md)**
+🌐 **English** | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | 📖 **[User Manual (EN)](docs/USER_MANUAL.md)** | 📖 **[操作手冊 (繁中)](docs/USER_MANUAL.zh-TW.md)** | 📖 **[日本語マニュアル](docs/USER_MANUAL.ja.md)**
 
 [![CI](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
@@ -75,13 +75,20 @@ flowchart LR
 
 ---
 
-## 30-Second Zero-Risk Tryout
+## 30-Second Zero-Risk Tryout (Local Web Workbench or CLI)
 
-No SD card plugged in? Try the built-in zero-dependency synthetic sandbox:
+**Zero-install Standalone App**: Download the macOS / Windows / Linux archive (with **FFmpeg bundled**) from [GitHub Releases](https://github.com/wannaplaymusic/tonverk-sample-manager/releases), unzip, and run `TonverkSampleManager` — it opens automatically in your browser (`127.0.0.1`, 100% offline, EN / 繁體中文 / 日本語, native 16/24/32-bit float WAV audition, all 5 machines + 1-click Demo Sandbox).
+
+Or run directly from source with zero external dependencies:
 
 ```bash
 git clone https://github.com/wannaplaymusic/tonverk-sample-manager.git
 cd tonverk-sample-manager
+
+# Launch the zero-dependency Local Web Workbench (auto-opens browser on 127.0.0.1)
+python3 run.py web
+
+# Or run the CLI synthetic sandbox without touching any SD card
 python3 run.py demo
 ```
 

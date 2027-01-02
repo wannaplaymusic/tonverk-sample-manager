@@ -1,6 +1,6 @@
 # Tonverk Sample Manager
 
-🌐 [English](README.md) | **繁體中文** | [日本語](README.ja.md) | 📖 **[完整操作手冊 (繁中)](docs/USER_MANUAL.zh-TW.md)** | 📖 **[Complete User Manual (EN)](docs/USER_MANUAL.md)**
+🌐 [English](README.md) | **繁體中文** | [日本語](README.ja.md) | 📖 **[完整操作手冊 (繁中)](docs/USER_MANUAL.zh-TW.md)** | 📖 **[User Manual (EN)](docs/USER_MANUAL.md)** | 📖 **[日本語マニュアル](docs/USER_MANUAL.ja.md)**
 
 [![CI](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/wannaplaymusic/tonverk-sample-manager/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
@@ -64,8 +64,15 @@
 ```bash
 git clone https://github.com/wannaplaymusic/tonverk-sample-manager.git
 cd tonverk-sample-manager
+
+# 啟動零相依「本機 Web 工作台」（100% 離線，自動開瀏覽器，含 EN / 繁中 / 日語 與 24/32-bit 試聽）
+python3 run.py web
+
+# 或直接用 CLI 跑虛擬沙盒體驗（不需插入真實 SD 卡）
 python3 run.py demo
 ```
+
+> **不想裝 Python？** 可直接從 [GitHub Releases](https://github.com/wannaplaymusic/tonverk-sample-manager/releases) 下載 macOS / Windows / Linux 獨立壓縮包（已內嵌 `ffmpeg`），解壓雙擊即可在瀏覽器使用完整 5 大機台功能。
 
 已插入 Tonverk SD 卡？建議先跑以下**完全唯讀**的三步體檢：
 

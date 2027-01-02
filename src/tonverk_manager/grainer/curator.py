@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from ..ffmpeg_bin import find_ffmpeg
 from ..wav_io import (
     atomic_write_text,
     build_ffmpeg_resample_filter,
@@ -543,7 +544,7 @@ def plan_grainer_curation(
 
 def _transcode_grainer_sample(cand: GrainerCandidate, dst_path: Path) -> bool:
     """Convert & normalize sample to 48 kHz / 24-bit PCM WAV (-1.0 dBFS peak, 8ms fades) via ffmpeg."""
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = find_ffmpeg()
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     if not ffmpeg:
         raise RuntimeError(

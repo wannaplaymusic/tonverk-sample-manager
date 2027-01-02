@@ -24,8 +24,9 @@ from .cli_reports import (
 from .config import AppConfig, load_config
 from .exporters import TonverkExporter
 from .grainer import curate_grainer_library
-from .i18n import resolve_lang, tr
+from .i18n import resolve_lang, t, tr
 from .models import PackingReport, SampleEntry
+from .safety import check_directory_writable, format_friendly_os_error
 from .multisample import (
     audit_multisamples,
     fix_multisamples,
@@ -52,6 +53,14 @@ from .wavetables import (
     organize_wavetables,
     rollback_wavetables,
 )
+from .web import launch_web_workbench
+
+
+def _preflight_write_dir(target_dir: Path, lang: str) -> None:
+    """Verify destination directory is writable before mutating SD card or local backups."""
+    ok, msg = check_directory_writable(target_dir, lang=lang)
+    if not ok:
+        raise RuntimeError(msg)
 
 
 def _default_config_path() -> Path:
@@ -253,6 +262,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
         )
         return 0
 
+    _preflight_write_dir(cfg.paths.output_dir, lang)
     exporter = TonverkExporter(cfg.tonverk)
     results = exporter.export_all(
         report.kits,
@@ -692,11 +702,21 @@ def _cmd_init(args: argparse.Namespace) -> int:
     example_path = cfg_path.parent / "config.example.toml"
     if not example_path.is_file():
         example_path = Path(__file__).resolve().parents[2] / "config.example.toml"
-    return run_init(cfg_path, example_path, force=args.force)
+    sd_root = Path(args.sd_root) if getattr(args, "sd_root", None) else None
+    return run_init(cfg_path, example_path, force=args.force, sd_root=sd_root)
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
     return run_doctor(Path(args.config).expanduser().resolve())
+
+
+def _cmd_web(args: argparse.Namespace) -> int:
+    return launch_web_workbench(
+        Path(args.config),
+        port=args.port,
+        open_browser=not args.no_browser,
+        lang=args.lang,
+    )
 
 
 def _cmd_demo(args: argparse.Namespace) -> int:
@@ -728,7 +748,7 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     print("Works alongside Overlook & elmconv as your read-only SD card auditor,")
     print("macOS ._* ghost cleaner, and non-destructive normalizer (MIT, unofficial).")
     print("  • Source & Releases : https://github.com/wannaplaymusic/tonverk-sample-manager")
-    print("  • Full User Manual  : docs/USER_MANUAL.md (EN) | docs/USER_MANUAL.zh-TW.md (繁中)")
+    print("  • Full User Manual  : docs/USER_MANUAL.md (EN) | docs/USER_MANUAL.zh-TW.md (繁中) | docs/USER_MANUAL.ja.md (日本語)")
     print("-" * 72)
     return 0
 
@@ -765,7 +785,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="tonverk-mgr",
         description=(
             "Tonverk Sample Manager — Zero-dependency CLI for Elektron Tonverk SD Cards\n"
-            "  Getting Started : init | doctor | demo\n"
+            "  Getting Started : web | init | doctor | demo\n"
             "  Subtracks Drums : inspect-genres | preview | build | validate | scan\n"
             "  Wavefinder WT   : wt-audit | wt-organize | wt-rollback\n"
             "  Multi Player    : multi-audit | multi-fix | multi-organize | multi-rollback\n"
@@ -776,15 +796,25 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
         "--lang",
-        choices=["en", "zh-TW"],
+        choices=["en", "zh-TW", "ja"],
         default=None,
-        help="CLI output language (default: en, or TONVERK_LANG env var)",
+        help="CLI output language: en, zh-TW, or ja (default: en, or TONVERK_LANG env var)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    # init / doctor / demo
+    # web / init / doctor / demo
+    p_web = sub.add_parser(
+        "web",
+        help="Launch the zero-dependency Local Web Workbench in your browser (127.0.0.1)",
+    )
+    p_web.add_argument("-c", "--config", type=Path, default=_default_config_path())
+    p_web.add_argument("--port", type=int, default=0, help="Local port (default: 0 = auto free port)")
+    p_web.add_argument("--no-browser", action="store_true", help="Do not auto-open the system browser")
+    p_web.set_defaults(func=_cmd_web)
+
     p_init = sub.add_parser("init", help="Create config.toml from config.example.toml (auto-detects Tonverk SD card)")
     p_init.add_argument("-c", "--config", type=Path, default=_default_config_path())
+    p_init.add_argument("--sd-root", type=Path, default=None, help="Explicit Tonverk SD card root path (e.g. E:/ or /Volumes/TONVERK)")
     p_init.add_argument("--force", action="store_true", help="Overwrite existing config.toml")
     p_init.set_defaults(func=_cmd_init)
 
@@ -944,17 +974,23 @@ def main(argv: list[str] | None = None) -> int:
                 pass
     parser = build_parser()
     args = parser.parse_args(argv)
+    lang = resolve_lang(getattr(args, "lang", None))
     try:
         return args.func(args)
+    except KeyboardInterrupt:
+        print(
+            f"\n{tr(lang, '[Cancelled by user]', '[使用者已取消操作]', '[ユーザーによりキャンセルされました]')}",
+            file=sys.stderr,
+        )
+        return 130
     except FileNotFoundError as exc:
         msg = str(exc)
         print(f"[Error] {msg}", file=sys.stderr)
         if "config.toml" in msg:
-            print(
-                "  Hint: Run `python3 run.py init` (auto-detects Tonverk SD card) "
-                "or `cp config.example.toml config.toml`.",
-                file=sys.stderr,
-            )
+            print(f"  {t(lang, 'cli_missing_config_hint')}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"[Error] {format_friendly_os_error(exc, lang=lang)}", file=sys.stderr)
         return 1
     except (ValueError, RuntimeError) as exc:
         print(f"[Error] {exc}", file=sys.stderr)

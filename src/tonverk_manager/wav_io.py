@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from .ffmpeg_bin import find_ffmpeg
 from .validator import clean_appledouble_files
 
 _UNSAFE_FILENAME_CHARS_RE = re.compile(r"[*?!'\"&+#%@()\[\]:<>|/\\]")
@@ -382,7 +383,7 @@ def cleanup_sd_hygiene(root: Path, *, clean_appledouble: bool = True) -> tuple[i
 @lru_cache(maxsize=4)
 def ffmpeg_supports_soxr(ffmpeg_bin: str | None = None) -> bool:
     """Detect at runtime whether the available ffmpeg binary is compiled with libsoxr."""
-    exe = ffmpeg_bin or shutil.which("ffmpeg")
+    exe = find_ffmpeg(ffmpeg_bin)
     if not exe:
         return False
     try:
@@ -390,6 +391,8 @@ def ffmpeg_supports_soxr(ffmpeg_bin: str | None = None) -> bool:
             [exe, "-buildconf"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
         )
         return "--enable-libsoxr" in (proc.stdout + proc.stderr)

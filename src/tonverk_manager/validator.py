@@ -150,6 +150,8 @@ def clean_appledouble_files(target_dir: Path) -> tuple[bool, str]:
                 [dot_clean, "-m", str(root)],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
             after = scan_sd_ghost_files(root, include_ds_store=False, include_macosx_dirs=False)
             removed = max(0, before_count - len(after.appledouble_files))
@@ -334,8 +336,15 @@ def clean_sd_ghost_files(
     )
 
 
+def _resolve_macos_volume_root(root: Path) -> Path:
+    """Collapse `/Volumes/<VOL>/sub/dir` to `/Volumes/<VOL>` for reliable `diskutil eject`."""
+    if len(root.parts) >= 3 and root.parts[0] == "/" and root.parts[1] == "Volumes":
+        return Path("/Volumes") / root.parts[2]
+    return root
+
+
 def eject_volume(target_dir: Path) -> tuple[bool, str]:
-    """Flush filesystem buffers and safely eject a mounted volume (macOS `diskutil eject`)."""
+    """Flush filesystem buffers and safely eject a mounted volume across macOS, Windows, and Linux."""
     root = target_dir.expanduser().resolve()
     if hasattr(os, "sync"):
         try:
@@ -344,17 +353,92 @@ def eject_volume(target_dir: Path) -> tuple[bool, str]:
             pass
 
     if sys.platform == "darwin":
+        vol_root = _resolve_macos_volume_root(root)
         diskutil = shutil.which("diskutil")
         if diskutil:
-            proc = subprocess.run(
-                [diskutil, "eject", str(root)],
-                capture_output=True,
-                text=True,
-            )
+            try:
+                proc = subprocess.run(
+                    [diskutil, "eject", str(vol_root)],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=30,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                return False, f"macOS eject failed ({exc}); please eject {vol_root} manually."
             msg = (proc.stdout or proc.stderr).strip()
             if proc.returncode == 0:
-                return True, msg or f"Safely ejected {root}"
+                return True, msg or f"Safely ejected {vol_root}"
             return False, msg or f"Eject failed (returncode={proc.returncode})"
         return False, "diskutil not found; please eject the SD card manually."
+
+    if sys.platform == "win32":
+        drive = root.drive
+        if drive and len(drive) >= 2 and drive[1] == ":":
+            drive_letter = drive[:2].upper()
+            powershell = shutil.which("powershell") or shutil.which("pwsh")
+            if powershell:
+                ps_cmd = (
+                    "$shell = New-Object -ComObject Shell.Application; "
+                    f"$item = $shell.NameSpace(17).ParseName('{drive_letter}'); "
+                    "if ($null -eq $item) { exit 2 }; "
+                    "$item.InvokeVerb('Eject')"
+                )
+                try:
+                    proc = subprocess.run(
+                        [powershell, "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=30,
+                    )
+                    if proc.returncode == 0:
+                        return True, f"Safely ejected {drive_letter} via Windows Shell."
+                    detail = (proc.stderr or proc.stdout).strip()
+                    return False, detail or f"Windows eject failed for {drive_letter}; please eject manually."
+                except (OSError, subprocess.SubprocessError) as exc:
+                    return False, f"Windows eject failed ({exc}); please eject {drive_letter} manually."
+        return False, f"Synced disk buffers; please eject {root} manually on Windows."
+
+    if sys.platform.startswith("linux"):
+        findmnt = shutil.which("findmnt")
+        udisksctl = shutil.which("udisksctl")
+        if findmnt and udisksctl:
+            try:
+                src_proc = subprocess.run(
+                    [findmnt, "-n", "-o", "SOURCE", "--target", str(root)],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                )
+                device = src_proc.stdout.strip()
+                if src_proc.returncode == 0 and device.startswith("/dev/"):
+                    umount_proc = subprocess.run(
+                        [udisksctl, "unmount", "-b", device],
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=30,
+                    )
+                    if umount_proc.returncode == 0:
+                        subprocess.run(
+                            [udisksctl, "power-off", "-b", device],
+                            capture_output=True,
+                            text=True,
+                            encoding="utf-8",
+                            errors="replace",
+                            timeout=30,
+                        )
+                        return True, f"Safely unmounted and powered off {device} ({root})."
+                    detail = (umount_proc.stderr or umount_proc.stdout).strip()
+                    return False, detail or f"udisksctl unmount failed for {device}; please eject manually."
+            except (OSError, subprocess.SubprocessError) as exc:
+                return False, f"Linux eject failed ({exc}); please eject {root} manually."
+        return False, f"Synced disk buffers; please eject {root} manually on Linux."
 
     return False, f"Synced disk buffers; please eject {root} manually on {sys.platform}."

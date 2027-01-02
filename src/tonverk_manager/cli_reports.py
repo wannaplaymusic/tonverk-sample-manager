@@ -8,7 +8,7 @@ from typing import Any
 from .classifier import SampleClassifier
 from .config import AppConfig
 from .exporters import TonverkExporter
-from .i18n import tr
+from .i18n import t, tr
 from .models import PackingReport, SampleEntry
 from .multisample import MultiAuditReport
 from .validator import GhostCleanResult, ValidationReport
@@ -44,44 +44,44 @@ def print_preview_report(
     skipped_rem_samples = sum(len(s) for _, _, s in report.skipped_remainders)
 
     print("=" * 72)
-    print(tr(lang, "Tonverk Sample Manager — Dry-Run Preview Report", "Tonverk Sample Manager — Dry-Run 預覽報告"))
+    print(t(lang, "cli_preview_title"))
     print("=" * 72)
-    print(f"{tr(lang, 'Source dir    ', '來源目錄      ')}: {cfg.paths.source_root}")
-    print(f"{tr(lang, 'Output dir    ', '輸出目錄      ')}: {cfg.paths.output_dir}")
+    print(f"{tr(lang, 'Source dir    ', '來源目錄      ', 'ソースフォルダ ')}: {cfg.paths.source_root}")
+    print(f"{tr(lang, 'Output dir    ', '輸出目錄      ', '出力フォルダ   ')}: {cfg.paths.output_dir}")
     print(
-        f"{tr(lang, 'Path mode     ', '路徑模式      ')}: {cfg.tonverk.path_mode}"
+        f"{tr(lang, 'Path mode     ', '路徑模式      ', 'パス形式       ')}: {cfg.tonverk.path_mode}"
         + (f" (prefix='{cfg.tonverk.sample_path_prefix}')" if cfg.tonverk.path_mode == "prefix_override" else "")
     )
     layout_str = (
-        tr(lang, "Grouped by genre", "依樂風分資料夾")
+        tr(lang, "Grouped by genre", "依樂風分資料夾", "ジャンル別フォルダ")
         if cfg.tonverk.group_output_by_genre
-        else tr(lang, "Flat output directory", "扁平輸出於輸出目錄")
+        else tr(lang, "Flat output directory", "扁平輸出於輸出目錄", "フラット出力")
     )
-    print(f"{tr(lang, 'Folder layout ', '目錄結構      ')}: {layout_str}")
+    print(f"{tr(lang, 'Folder layout ', '目錄結構      ', 'フォルダ構造   ')}: {layout_str}")
     print(
-        f"{tr(lang, 'Remainder     ', '餘數策略      ')}: {cfg.packing.remainder_policy} "
+        f"{tr(lang, 'Remainder     ', '餘數策略      ', '端数ポリシー   ')}: {cfg.packing.remainder_policy} "
         f"(min_partial={cfg.packing.min_samples_for_partial})"
     )
     print("-" * 72)
-    print(f"{tr(lang, 'Scanned WAVs  ', '掃描音檔總數  ')}: {total_scanned}")
+    print(f"{tr(lang, 'Scanned WAVs  ', '掃描音檔總數  ', 'スキャンWAV数  ')}: {total_scanned}")
     print(
-        f"{tr(lang, 'Packed        ', '已納入打包    ')}: {total_packed_samples} samples -> "
+        f"{tr(lang, 'Packed        ', '已納入打包    ', 'パック対象     ')}: {total_packed_samples} samples -> "
         f"{len(report.kits)} Drum Kits (full 8-slot: {full_kits}, partial: {partial_kits})"
     )
     print(
-        f"{tr(lang, 'Loops isolated', '已隔離 Loop   ')}: {len(report.loop_samples)} "
+        f"{tr(lang, 'Loops isolated', '已隔離 Loop   ', '隔離ループ     ')}: {len(report.loop_samples)} "
         f"(filter_loops={cfg.audio.filter_loops})"
     )
     print(
-        f"{tr(lang, 'Duplicates    ', '已去除重複    ')}: {len(report.duplicate_samples)} "
+        f"{tr(lang, 'Duplicates    ', '已去除重複    ', '重複除外       ')}: {len(report.duplicate_samples)} "
         f"(deduplicate={cfg.audio.deduplicate})"
     )
     print(
-        f"{tr(lang, 'Skipped rem.  ', '餘數略過      ')}: {skipped_rem_samples} "
+        f"{tr(lang, 'Skipped rem.  ', '餘數略過      ', 'スキップ端数   ')}: {skipped_rem_samples} "
         f"({len(report.skipped_remainders)} groups)"
     )
-    print(f"{tr(lang, 'Unclassified  ', '非鼓類/未分類 ')}: {total_unclassified}")
-    print(f"{tr(lang, 'Excluded dirs ', '排除資料夾    ')}: {total_excluded}")
+    print(f"{tr(lang, 'Unclassified  ', '非鼓類/未分類 ', '未分類         ')}: {total_unclassified}")
+    print(f"{tr(lang, 'Excluded dirs ', '排除資料夾    ', '除外フォルダ   ')}: {total_excluded}")
     print("=" * 72)
 
     by_genre: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
@@ -162,13 +162,13 @@ def validate_to_dict(target: str, report: ValidationReport) -> dict[str, Any]:
 
 def print_validate_report(target: str, report: ValidationReport, *, lang: str = "en") -> None:
     print("=" * 72)
-    print(f"{tr(lang, 'Tonverk .eldrum Health Check', 'Tonverk SD 卡 .eldrum 健康檢查')} — {target}")
+    print(f"{t(lang, 'cli_validate_title')} — {target}")
     print("=" * 72)
-    print(f"{tr(lang, 'Scanned .eldrum files', '檢查 .eldrum 檔數 ') } : {report.scanned_eldrum_count}")
-    print(f"{tr(lang, 'Total sample links   ', '總 sample 連結數  ') } : {report.total_sample_links}")
-    print(f"{tr(lang, 'Broken links         ', '斷鏈數量          ') } : {len(report.broken_links)}")
-    print(f"{tr(lang, 'TOML parse errors    ', 'TOML 解析錯誤     ') } : {len(report.parse_errors)}")
-    print(f"{tr(lang, 'macOS ._* ghost files', 'macOS ._* 幽靈檔  ') } : {len(report.appledouble_files)}")
+    print(f"{tr(lang, 'Scanned .eldrum files', '檢查 .eldrum 檔數 ', '検査 .eldrum 数    ') } : {report.scanned_eldrum_count}")
+    print(f"{tr(lang, 'Total sample links   ', '總 sample 連結數  ', '総サンプルリンク数 ') } : {report.total_sample_links}")
+    print(f"{tr(lang, 'Broken links         ', '斷鏈數量          ', 'リンク切れ数       ') } : {len(report.broken_links)}")
+    print(f"{tr(lang, 'TOML parse errors    ', 'TOML 解析錯誤     ', 'TOML 解析エラー    ') } : {len(report.parse_errors)}")
+    print(f"{tr(lang, 'macOS ._* ghost files', 'macOS ._* 幽靈檔  ', 'macOS ._* ゴミ数   ') } : {len(report.appledouble_files)}")
     if report.broken_links:
         print(f"\n{tr(lang, 'Broken links (first 30):', '斷鏈清單 (前 30 筆):')}")
         for b in report.broken_links[:30]:
@@ -221,21 +221,21 @@ def print_clean_sd_report(
     before = result.before
     print("=" * 72)
     print(
-        f"{tr(lang, 'Tonverk SD Ghost-File Cleaner', 'Tonverk SD 卡幽靈檔清理')} — {scope_label}"
+        f"{t(lang, 'cli_clean_title')} — {scope_label}"
         + (" [Dry-Run]" if result.dry_run else "")
     )
     print("=" * 72)
-    print(f"{tr(lang, 'Target path     ', '目標路徑        ')}: {result.root}")
+    print(f"{tr(lang, 'Target path     ', '目標路徑        ', '対象パス        ')}: {result.root}")
     print(
-        f"{tr(lang, 'Scanned         ', '掃描範圍        ')}: "
+        f"{tr(lang, 'Scanned         ', '掃描範圍        ', 'スキャン範囲    ')}: "
         f"{before.scanned_dirs} dirs, {before.scanned_files} files"
     )
-    print(f"{tr(lang, '._* ghost files ', '._* 幽靈檔      ')}: {len(before.appledouble_files)}")
+    print(f"{tr(lang, '._* ghost files ', '._* 幽靈檔      ', '._* ゴミファイル')}: {len(before.appledouble_files)}")
     if include_ds:
-        print(f"{tr(lang, '.DS_Store       ', '.DS_Store       ')}: {len(before.ds_store_files)}")
-    print(f"{tr(lang, '__MACOSX dirs   ', '__MACOSX 目錄   ')}: {len(before.macosx_dirs)}")
+        print(f"{tr(lang, '.DS_Store       ', '.DS_Store       ', '.DS_Store       ')}: {len(before.ds_store_files)}")
+    print(f"{tr(lang, '__MACOSX dirs   ', '__MACOSX 目錄   ', '__MACOSX フォルダ')}: {len(before.macosx_dirs)}")
     print(
-        f"{tr(lang, 'Disk footprint  ', '估計佔用空間    ')}: "
+        f"{tr(lang, 'Disk footprint  ', '估計佔用空間    ', '推定占有容量    ')}: "
         f"logical {format_bytes(before.logical_bytes)} / allocated {format_bytes(before.allocated_bytes)}"
     )
 

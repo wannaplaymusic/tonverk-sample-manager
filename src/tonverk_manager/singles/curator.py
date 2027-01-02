@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from ..ffmpeg_bin import find_ffmpeg
 from ..wav_io import (
     atomic_write_text,
     build_ffmpeg_resample_filter,
@@ -533,7 +534,7 @@ def plan_single_player_curation(
 
 def _transcode_single_sample(item: SinglePlanItem, dst_path: Path) -> bool:
     """Transcode & normalize according to Single Player / Stretcher DSP specs via ffmpeg."""
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = find_ffmpeg()
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     if not ffmpeg:
         raise RuntimeError(

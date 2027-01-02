@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tonverk Sample Manager — Local Web Workbench</title>
+<style>
+  :root {
+    --bg: #0f1012;
+    --surface: #17191e;
+    --surface-2: #1f2229;
+    --border: #2a2e38;
+    --text: #eceef2;
+    --muted: #939aa8;
+    --accent: #e6482e;
+    --accent-hover: #f25a41;
+    --ok: #34d399;
+    --warn: #f59e0b;
+    --danger: #f87171;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans TC", "Noto Sans JP", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 17px;
+    letter-spacing: 0.04em;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    background: var(--accent);
+    display: inline-block;
+  }
+  .brand .sub {
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--mono);
+    letter-spacing: 0.03em;
+  }
+  .lang-bar {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .pill {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 4px 9px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+    border-radius: 2px;
+  }
+  .pill.ok { color: var(--ok); border-color: rgba(52, 211, 153, 0.35); }
+  .pill.warn { color: var(--warn); border-color: rgba(245, 158, 11, 0.35); }
+  button {
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 7px 13px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 2px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  button:hover:not(:disabled) { border-color: #4b5263; background: #262a33; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  button.lang-btn.active {
+    border-color: var(--accent);
+    color: #fff;
+    background: rgba(230, 72, 46, 0.18);
+  }
+  button.danger {
+    border-color: rgba(248, 113, 113, 0.45);
+    color: #fca5a5;
+  }
+  button.danger:hover:not(:disabled) { background: rgba(248, 113, 113, 0.12); }
+
+  main {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 20px 24px 64px;
+  }
+  .onboarding {
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    padding: 16px 20px;
+    margin-bottom: 18px;
+    display: none;
+  }
+  .onboarding.show { display: block; }
+  .onboarding h2 { margin: 0 0 6px; font-size: 15px; }
+  .onboarding p { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  input[type="text"] {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 7px 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    min-width: 320px;
+    flex: 1;
+    border-radius: 2px;
+  }
+  nav.tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 18px;
+  }
+  nav.tabs button {
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    padding: 10px 14px;
+    border-radius: 0;
+  }
+  nav.tabs button.active {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+  }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 16px 18px;
+    margin-bottom: 16px;
+  }
+  .card h3 {
+    margin: 0 0 8px;
+    font-size: 14px;
+    letter-spacing: 0.02em;
+  }
+  .hint { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+  .split {
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+  .kit-list {
+    max-height: 460px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .kit-item {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+  }
+  .kit-item:hover { background: var(--surface-2); }
+  .kit-item.active { background: rgba(230, 72, 46, 0.16); border-left: 3px solid var(--accent); }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    font-family: var(--mono);
+  }
+  th, td {
+    text-align: left;
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  th { color: var(--muted); font-weight: 600; background: var(--surface-2); }
+  pre.out {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    padding: 12px;
+    font-family: var(--mono);
+    font-size: 12px;
+    max-height: 360px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 12px 0 0;
+  }
+  .status-bar {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 8px 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .status-bar .msg.ok { color: var(--ok); }
+  .status-bar .msg.err { color: var(--danger); }
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    margin: 12px 0;
+  }
+  .metric {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    padding: 10px 12px;
+  }
+  .metric .k { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+  .metric .v { font-size: 18px; font-weight: 700; font-family: var(--mono); margin-top: 2px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1><span class="dot"></span> TONVERK SAMPLE MANAGER</h1>
+    <div class="sub">v__TONVERK_VERSION__ · 100% OFFLINE LOCAL WORKBENCH · 127.0.0.1 · 16/24/32-BIT WEB AUDIO</div>
+  </div>
+  <div class="lang-bar">
+    <span id="pill-sd" class="pill">SD: —</span>
+    <span id="pill-ff" class="pill">FFmpeg: —</span>
+    <button class="lang-btn" data-lang="en">EN</button>
+    <button class="lang-btn" data-lang="zh-TW">繁中</button>
+    <button class="lang-btn" data-lang="ja">日本語</button>
+  </div>
+</header>
+
+<main>
+  <section id="onboarding-card" class="onboarding">
+    <h2 data-i18n="onboarding_title">Welcome to Tonverk Sample Manager</h2>
+    <p data-i18n="onboarding_msg">Configure your Tonverk SD card folder or launch the built-in Safe Demo Sandbox (touches zero real hardware).</p>
+    <div class="row">
+      <input id="sd-input" type="text" placeholder="/Volumes/TONVERK  or  E:/" />
+      <button class="primary" id="btn-set-sd" data-w="set_sd">Set SD Card Folder</button>
+      <button id="btn-demo" data-i18n="onboarding_demo">Launch Safe Demo Sandbox</button>
+    </div>
+  </section>
+
+  <nav class="tabs">
+    <button class="active" data-tab="drums" data-w="tab_drums">Subtracks Drums (.eldrum)</button>
+    <button data-tab="wavetables" data-w="tab_wt">Wavefinder Wavetables</button>
+    <button data-tab="multisample" data-w="tab_multi">Multi Player (.elmulti)</button>
+    <button data-tab="grainer" data-w="tab_gs">Grainer &amp; Single Player</button>
+    <button data-tab="cleaner" data-w="tab_clean">SD Ghost Cleaner &amp; Eject</button>
+    <button data-tab="doctor" data-w="tab_doc">Environment &amp; Config</button>
+  </nav>
+
+  <!-- TAB 1: DRUMS -->
+  <section id="tab-drums" class="panel active">
+    <div class="card">
+      <div class="row">
+        <button class="primary" id="btn-drum-preview" data-i18n="btn_scan">Scan Preview (Dry-Run)</button>
+        <button id="btn-drum-build" data-w="btn_apply_drums">2. Export .eldrum Kits</button>
+        <button id="btn-drum-validate" data-i18n="btn_validate">Validate .eldrum Links</button>
+        <button id="btn-audio-stop" data-i18n="btn_stop_audio">■ Stop Audio (Space)</button>
+      </div>
+      <div id="drum-metrics" class="metrics"></div>
+      <div class="split">
+        <div>
+          <div class="kit-list" id="kit-list"></div>
+        </div>
+        <div>
+          <h3 id="kit-title" data-i18n="no_kit_selected">No Drum Kit Selected</h3>
+          <p class="hint" data-i18n="no_kit_hint">Run Scan Preview, click any kit on the left, then press 1–8 to audition (16/24/32-bit float WAV supported) or Space to stop.</p>
+          <table>
+            <thead><tr><th>#</th><th>Pitch</th><th>Sample</th><th>Dur</th><th>Play</th></tr></thead>
+            <tbody id="slot-tbody"></tbody>
+          </table>
+          <pre id="drum-toml" class="out" style="max-height:200px;"></pre>
+        </div>
+      </div>
+      <pre id="drum-out" class="out"></pre>
+    </div>
+  </section>
+
+  <!-- TAB 2: WAVETABLES -->
+  <section id="tab-wavetables" class="panel">
+    <div class="card">
+      <h3 data-i18n="health_wt_hdr">Wavefinder Wavetables — Zero-SRC Normalization &amp; Ref-Lock</h3>
+      <p class="hint" data-w="hint_wt">Always run Step 1 (Read-Only Audit / Dry-Run) before Step 2. Active Projects/Presets are protected by Ref-Lock and originals are backed up locally.</p>
+      <div class="row">
+        <button class="primary" id="btn-wt-audit" data-w="btn_ro_audit">1. Read-Only Audit</button>
+        <button id="btn-wt-dry" data-w="btn_dry_org">Dry-Run Organize</button>
+        <button id="btn-wt-apply" class="danger" data-w="btn_apply_org">2. Backup &amp; Organize</button>
+        <button id="btn-wt-rb-dry" data-w="btn_rb_dry">Rollback Dry-Run</button>
+        <button id="btn-wt-rb" class="danger" data-w="btn_rb">↩ Rollback</button>
+      </div>
+      <pre id="wt-out" class="out"></pre>
+    </div>
+  </section>
+
+  <!-- TAB 3: MULTI PLAYER -->
+  <section id="tab-multisample" class="panel">
+    <div class="card">
+      <h3 data-i18n="health_multi_hdr">Multi Player (.elmulti) — NFD Repair, Clipping &amp; OS 1.5.2 RAM Footprint</h3>
+      <p class="hint" data-w="hint_multi">Checks macOS NFD/NFC broken links, 32-bit float clipping (&gt; 0 dBFS), and Top 10 heaviest RAM instruments without modifying any files first.</p>
+      <div class="row">
+        <button class="primary" id="btn-ms-audit" data-w="btn_ro_audit">1. Read-Only Audit</button>
+        <button id="btn-ms-fix-dry" data-w="btn_fix_dry">Dry-Run Repair</button>
+        <button id="btn-ms-fix" class="danger" data-w="btn_fix_apply">2. Backup &amp; Repair</button>
+        <button id="btn-ms-org-dry" data-w="btn_dry_org">Dry-Run Organize</button>
+        <button id="btn-ms-org" class="danger" data-w="btn_apply_org">Organize Unreferenced</button>
+        <button id="btn-ms-rb" class="danger" data-w="btn_rb">↩ Rollback Moves</button>
+      </div>
+      <pre id="ms-out" class="out"></pre>
+    </div>
+  </section>
+
+  <!-- TAB 4: GRAINER & SINGLES -->
+  <section id="tab-grainer" class="panel">
+    <div class="card">
+      <h3 data-w="tab_gs">Grainer &amp; Single Player / OS 1.5 Stretcher (48 kHz FFmpeg)</h3>
+      <p class="hint" data-w="hint_gs">Strictly read-only on your raw Samples archive. Uses bundled or system FFmpeg with SHA-256 deduplication.</p>
+      <div class="row">
+        <button class="primary" id="btn-gr-dry" data-w="btn_gr_dry">1. Grainer Dry-Run</button>
+        <button id="btn-gr-apply" class="danger" data-w="btn_gr_apply">2. Curate Grainer</button>
+        <button class="primary" id="btn-sg-dry" data-w="btn_sg_dry">1. Single Player Dry-Run</button>
+        <button id="btn-sg-apply" class="danger" data-w="btn_sg_apply">2. Curate Single Player</button>
+        <button id="btn-sg-rb" class="danger" data-w="btn_rb">↩ Rollback Single Player</button>
+      </div>
+      <pre id="gs-out" class="out"></pre>
+    </div>
+  </section>
+
+  <!-- TAB 5: CLEANER & EJECT -->
+  <section id="tab-cleaner" class="panel">
+    <div class="card">
+      <h3 data-i18n="tab_validator">SD Ghost Cleaner (._* / .DS_Store / __MACOSX) &amp; Cross-Platform Safe Eject</h3>
+      <p class="hint" data-w="hint_clean">Strictly preserves Tonverk .system/ and Elektron/. Supports macOS diskutil, Windows Shell Eject, and Linux udisksctl.</p>
+      <div class="row">
+        <button class="primary" id="btn-cl-dry" data-i18n="btn_scan_full_sd">Audit Full SD Ghosts (--all)</button>
+        <button id="btn-cl-run" class="danger" data-i18n="btn_clean_full_sd">Clean Full SD Ghosts</button>
+        <button id="btn-cl-eject" class="danger" data-i18n="btn_clean_eject">Clean &amp; Safe Eject</button>
+      </div>
+      <pre id="cl-out" class="out"></pre>
+    </div>
+  </section>
+
+  <!-- TAB 6: DOCTOR & CONFIG -->
+  <section id="tab-doctor" class="panel">
+    <div class="card">
+      <h3 data-w="tab_doc">Environment Doctor &amp; SD Card Configuration</h3>
+      <div class="row" style="margin-bottom:10px;">
+        <input id="sd-input-2" type="text" placeholder="/Volumes/TONVERK  or  E:/" />
+        <button class="primary" id="btn-set-sd-2" data-w="set_sd">Set SD Card Folder</button>
+        <button id="btn-demo-2" data-i18n="onboarding_demo">Launch Safe Demo Sandbox</button>
+        <button id="btn-refresh-status" data-i18n="btn_reload_cfg">Reload Config</button>
+      </div>
+      <pre id="doc-out" class="out"></pre>
+    </div>
+  </section>
+</main>
+
+<div class="status-bar">
+  <span id="status-msg" class="msg">Ready</span>
+  <span id="status-cfg">—</span>
+</div>
+
+<script>
+const TOKEN = "__TONVERK_TOKEN__";
+const WEB_I18N = {
+  en: {
+    set_sd: "Set SD Card Folder",
+    tab_drums: "Subtracks Drums (.eldrum)",
+    tab_wt: "Wavefinder Wavetables",
+    tab_multi: "Multi Player (.elmulti)",
+    tab_gs: "Grainer & Single Player",
+    tab_clean: "SD Ghost Cleaner & Eject",
+    tab_doc: "Environment & Config",
+    btn_apply_drums: "2. Export .eldrum Kits",
+    btn_ro_audit: "1. Read-Only Audit",
+    btn_dry_org: "Dry-Run Organize",
+    btn_apply_org: "2. Backup & Organize",
+    btn_rb_dry: "Rollback Dry-Run",
+    btn_rb: "↩ Rollback",
+    btn_fix_dry: "Dry-Run Repair",
+    btn_fix_apply: "2. Backup & Repair",
+    btn_gr_dry: "1. Grainer Dry-Run",
+    btn_gr_apply: "2. Curate Grainer",
+    btn_sg_dry: "1. Single Player Dry-Run",
+    btn_sg_apply: "2. Curate Single Player",
+    hint_wt: "Always run Step 1 (Read-Only Audit / Dry-Run) first. Active Projects are Ref-Locked and originals are backed up locally.",
+    hint_multi: "Inspects macOS NFD/NFC broken links, 32-bit float clipping, and OS 1.5.2 RAM footprint (100% read-only first).",
+    hint_gs: "Strictly read-only on your raw sample archive. Uses bundled or system FFmpeg with SHA-256 deduplication.",
+    hint_clean: "Preserves Tonverk .system/ and Elektron/. Safe eject works on macOS, Windows, and Linux."
+  },
+  "zh-TW": {
+    set_sd: "設定 SD 卡目錄",
+    tab_drums: "Subtracks 鼓組 (.eldrum)",
+    tab_wt: "Wavefinder 波表",
+    tab_multi: "Multi Player (.elmulti)",
+    tab_gs: "Grainer 與 Single Player",
+    tab_clean: "SD 卡幽靈清理與安全退出",
+    tab_doc: "環境診斷與設定",
+    btn_apply_drums: "2. 正式匯出 .eldrum 鼓組",
+    btn_ro_audit: "1. 唯讀健檢",
+    btn_dry_org: "Dry-Run 預覽整理",
+    btn_apply_org: "2. 備份並正式整理",
+    btn_rb_dry: "預覽還原 (Dry-Run)",
+    btn_rb: "↩ 一鍵還原",
+    btn_fix_dry: "Dry-Run 預覽修復",
+    btn_fix_apply: "2. 備份並正式修復",
+    btn_gr_dry: "1. Grainer 預覽",
+    btn_gr_apply: "2. 正式整理 Grainer",
+    btn_sg_dry: "1. Single Player 預覽",
+    btn_sg_apply: "2. 正式整理 Single Player",
+    hint_wt: "請先執行第 1 步唯讀健檢／預覽。使用中的 Projects 受 Ref-Lock 保護，修改前皆會先於本機冷備份。",
+    hint_multi: "100% 唯讀檢查 macOS NFD 亂碼斷鏈、32f 爆音與 OS 1.5.2 RAM 佔用排行。",
+    hint_gs: "對來源樣本庫 100% 唯讀，使用內建或系統 FFmpeg 轉成 48 kHz 並以 SHA-256 去重。",
+    hint_clean: "嚴格保留 Tonverk .system/ 與 Elektron/。支援 macOS、Windows 與 Linux 安全退卡。"
+  },
+  ja: {
+    set_sd: "SDカードフォルダを設定",
+    tab_drums: "Subtracks ドラム (.eldrum)",
+    tab_wt: "Wavefinder 波表",
+    tab_multi: "Multi Player (.elmulti)",
+    tab_gs: "Grainer & Single Player",
+    tab_clean: "SDカード掃除 & 安全取外し",
+    tab_doc: "環境診断 & 設定",
+    btn_apply_drums: "2. .eldrum キット書出",
+    btn_ro_audit: "1. 読取専用診断",
+    btn_dry_org: "Dry-Run 整理プレビュー",
+    btn_apply_org: "2. バックアップして整理",
+    btn_rb_dry: "復元プレビュー",
+    btn_rb: "↩ ワンクリック復元",
+    btn_fix_dry: "Dry-Run 修復プレビュー",
+    btn_fix_apply: "2. バックアップして修復",
+    btn_gr_dry: "1. Grainer プレビュー",
+    btn_gr_apply: "2. Grainer 実行",
+    btn_sg_dry: "1. Single Player プレビュー",
+    btn_sg_apply: "2. Single Player 実行",
+    hint_wt: "必ずステップ1（読取専用診断）を先に実行してください。使用中プロジェクトは Ref-Lock で保護されます。",
+    hint_multi: "macOS NFD文字化け・32fクリッピング・OS 1.5.2 RAM消費量をファイル変更なしで診断します。",
+    hint_gs: "元サンプルライブラリは100%読取専用。同梱またはシステムの FFmpeg で 48 kHz 正規化します。",
+    hint_clean: "Tonverk の .system/ と Elektron/ を厳格に保護。macOS / Windows / Linux の安全な取り外しに対応。"
+  }
+};
+
+let state = { lang: "en", locales: {}, kits: [], selectedKit: null };
+let audioCtx = null;
+let activeSource = null;
+
+function setStatus(text, cls = "") {
+  const el = document.getElementById("status-msg");
+  el.textContent = text;
+  el.className = "msg " + cls;
+}
+
+async function apiPost(url, body = {}) {
+  setStatus("Running " + url + " ...");
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Tonverk-Token": TOKEN },
+    body: JSON.stringify({ ...body, lang: state.lang }),
+  });
+  const data = await resp.json();
+  if (!resp.ok || !data.ok) {
+    const err = data.error || ("HTTP " + resp.status);
+    setStatus(err, "err");
+    throw new Error(err);
+  }
+  setStatus("Done: " + url, "ok");
+  return data;
+}
+
+function applyLanguage(lang) {
+  state.lang = lang;
+  const loc = state.locales[lang] || state.locales.en || {};
+  const wloc = WEB_I18N[lang] || WEB_I18N.en;
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const k = el.getAttribute("data-i18n");
+    if (loc[k]) el.textContent = loc[k];
+  });
+  document.querySelectorAll("[data-w]").forEach((el) => {
+    const k = el.getAttribute("data-w");
+    if (wloc[k]) el.textContent = wloc[k];
+  });
+  document.querySelectorAll(".lang-btn").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-lang") === lang);
+  });
+}
+
+function stopAudio() {
+  if (activeSource) {
+    try { activeSource.stop(); } catch (_) {}
+    activeSource = null;
+  }
+}
+
+async function playWav(absPath, label) {
+  stopAudio();
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") await audioCtx.resume();
+    const res = await fetch("/api/audio?path=" + encodeURIComponent(absPath));
+    if (!res.ok) throw new Error("Audio load failed (" + res.status + ")");
+    const buf = await res.arrayBuffer();
+    const decoded = await audioCtx.decodeAudioData(buf);
+    const src = audioCtx.createBufferSource();
+    src.buffer = decoded;
+    src.connect(audioCtx.destination);
+    src.start(0);
+    activeSource = src;
+    setStatus("▶ " + label, "ok");
+  } catch (err) {
+    setStatus("Audio error: " + err.message, "err");
+  }
+}
+
+function renderKit(kit) {
+  state.selectedKit = kit;
+  document.getElementById("kit-title").textContent = `${kit.genre} / ${kit.drum_type} — ${kit.kit_name} (${kit.sample_count}/8)`;
+  document.getElementById("drum-toml").textContent = kit.toml_preview || "";
+  const tb = document.getElementById("slot-tbody");
+  tb.innerHTML = "";
+  kit.slots.forEach((s) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${s.slot}</td><td>${s.pitch}</td><td>${s.filename}</td><td>${s.duration_sec}s</td><td></td>`;
+    const btn = document.createElement("button");
+    btn.textContent = "▶";
+    btn.onclick = () => playWav(s.abs_path, `Slot ${s.slot}: ${s.filename}`);
+    tr.lastChild.appendChild(btn);
+    tb.appendChild(tr);
+  });
+}
+
+async function refreshStatus() {
+  const resp = await fetch("/api/status");
+  const data = await resp.json();
+  state.locales = data.locales || {};
+  applyLanguage(data.lang || "en");
+
+  const sdPill = document.getElementById("pill-sd");
+  if (data.paths && data.paths.source_exists) {
+    sdPill.textContent = "SD: Ready";
+    sdPill.className = "pill ok";
+  } else if (data.detected_sd) {
+    sdPill.textContent = "SD: Detected";
+    sdPill.className = "pill warn";
+  } else {
+    sdPill.textContent = "SD: Not Mounted";
+    sdPill.className = "pill warn";
+  }
+
+  const ffPill = document.getElementById("pill-ff");
+  if (data.ffmpeg && data.ffmpeg.available) {
+    ffPill.textContent = `FFmpeg: ${data.ffmpeg.source}`;
+    ffPill.className = "pill ok";
+  } else {
+    ffPill.textContent = "FFmpeg: Missing";
+    ffPill.className = "pill warn";
+  }
+
+  const needsSetup = !data.config_exists || !(data.paths && data.paths.source_exists);
+  document.getElementById("onboarding-card").classList.toggle("show", needsSetup);
+  if (data.detected_sd) {
+    document.getElementById("sd-input").value = data.detected_sd;
+    document.getElementById("sd-input-2").value = data.detected_sd;
+  } else if (data.paths && data.paths.sd_root) {
+    document.getElementById("sd-input-2").value = data.paths.sd_root;
+  }
+
+  document.getElementById("status-cfg").textContent = data.config_path || "";
+  document.getElementById("doc-out").textContent = JSON.stringify(
+    {
+      version: data.version,
+      platform: data.platform,
+      python: data.python,
+      config_path: data.config_path,
+      detected_sd: data.detected_sd,
+      ffmpeg: data.ffmpeg,
+      paths: data.paths,
+    },
+    null,
+    2
+  );
+}
+
+// Tabs
+document.querySelectorAll("nav.tabs button").forEach((btn) => {
+  btn.onclick = () => {
+    document.querySelectorAll("nav.tabs button").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("tab-" + btn.getAttribute("data-tab")).classList.add("active");
+  };
+});
+
+// Language buttons
+document.querySelectorAll(".lang-btn").forEach((btn) => {
+  btn.onclick = async () => {
+    const lg = btn.getAttribute("data-lang");
+    applyLanguage(lg);
+    try { await apiPost("/api/lang", { lang: lg }); } catch (_) {}
+  };
+});
+
+// Keyboard 1-8 audition + Space stop
+document.addEventListener("keydown", (e) => {
+  if (["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
+  if (e.code === "Space") { stopAudio(); setStatus("■ Stopped"); e.preventDefault(); return; }
+  if (e.key >= "1" && e.key <= "8" && state.selectedKit) {
+    const idx = parseInt(e.key, 10) - 1;
+    const slot = state.selectedKit.slots[idx];
+    if (slot) playWav(slot.abs_path, `Slot ${slot.slot}: ${slot.filename}`);
+  }
+});
+
+// Onboarding
+async function setSd(inputId) {
+  const val = document.getElementById(inputId).value.trim();
+  if (!val) return;
+  try {
+    await apiPost("/api/onboarding/set-sd", { sd_root: val });
+    await refreshStatus();
+  } catch (e) { alert(e.message); }
+}
+document.getElementById("btn-set-sd").onclick = () => setSd("sd-input");
+document.getElementById("btn-set-sd-2").onclick = () => setSd("sd-input-2");
+async function launchDemo() {
+  try {
+    await apiPost("/api/onboarding/demo", {});
+    await refreshStatus();
+    document.getElementById("btn-drum-preview").click();
+  } catch (e) { alert(e.message); }
+}
+document.getElementById("btn-demo").onclick = launchDemo;
+document.getElementById("btn-demo-2").onclick = launchDemo;
+document.getElementById("btn-refresh-status").onclick = refreshStatus;
+document.getElementById("btn-audio-stop").onclick = () => { stopAudio(); setStatus("■ Stopped"); };
+
+// Drums
+document.getElementById("btn-drum-preview").onclick = async () => {
+  try {
+    const d = await apiPost("/api/drums/preview", {});
+    state.kits = d.kits || [];
+    document.getElementById("drum-metrics").innerHTML = `
+      <div class="metric"><div class="k">Scanned WAVs</div><div class="v">${d.total_scanned}</div></div>
+      <div class="metric"><div class="k">Drum Kits</div><div class="v">${d.kits_count}</div></div>
+      <div class="metric"><div class="k">Loops Isolated</div><div class="v">${d.loops_isolated}</div></div>
+      <div class="metric"><div class="k">Duplicates</div><div class="v">${d.duplicates_removed}</div></div>
+    `;
+    const list = document.getElementById("kit-list");
+    list.innerHTML = "";
+    state.kits.forEach((kit, i) => {
+      const div = document.createElement("div");
+      div.className = "kit-item" + (i === 0 ? " active" : "");
+      div.innerHTML = `<span>${kit.genre} / ${kit.kit_name}</span><span>${kit.sample_count}/8</span>`;
+      div.onclick = () => {
+        list.querySelectorAll(".kit-item").forEach((x) => x.classList.remove("active"));
+        div.classList.add("active");
+        renderKit(kit);
+      };
+      list.appendChild(div);
+    });
+    if (state.kits.length) renderKit(state.kits[0]);
+    document.getElementById("drum-out").textContent = JSON.stringify({ kits_count: d.kits_count, genres: d.genres }, null, 2);
+  } catch (e) { document.getElementById("drum-out").textContent = e.message; }
+};
+document.getElementById("btn-drum-build").onclick = async () => {
+  if (!confirm("Export .eldrum kits to your configured output folder?")) return;
+  try {
+    const d = await apiPost("/api/drums/build", { dry_run: false, save_catalog: true });
+    document.getElementById("drum-out").textContent = JSON.stringify(d, null, 2);
+  } catch (e) { document.getElementById("drum-out").textContent = e.message; }
+};
+document.getElementById("btn-drum-validate").onclick = async () => {
+  try {
+    const d = await apiPost("/api/drums/validate", {});
+    document.getElementById("drum-out").textContent = JSON.stringify(d, null, 2);
+  } catch (e) { document.getElementById("drum-out").textContent = e.message; }
+};
+
+// Wavetables
+async function runTo(outId, url, body, confirmMsg = null) {
+  if (confirmMsg && !confirm(confirmMsg)) return;
+  try {
+    const d = await apiPost(url, body);
+    document.getElementById(outId).textContent = JSON.stringify(d, null, 2);
+  } catch (e) { document.getElementById(outId).textContent = e.message; }
+}
+document.getElementById("btn-wt-audit").onclick = () => runTo("wt-out", "/api/wavetables/audit", {});
+document.getElementById("btn-wt-dry").onclick = () => runTo("wt-out", "/api/wavetables/organize", { dry_run: true });
+document.getElementById("btn-wt-apply").onclick = () => runTo("wt-out", "/api/wavetables/organize", { dry_run: false }, "Backup & normalize Wavefinder wavetables now?");
+document.getElementById("btn-wt-rb-dry").onclick = () => runTo("wt-out", "/api/wavetables/rollback", { dry_run: true });
+document.getElementById("btn-wt-rb").onclick = () => runTo("wt-out", "/api/wavetables/rollback", { dry_run: false }, "Restore Wavetables from local backup?");
+
+// Multi Player
+document.getElementById("btn-ms-audit").onclick = () => runTo("ms-out", "/api/multisample/audit", {});
+document.getElementById("btn-ms-fix-dry").onclick = () => runTo("ms-out", "/api/multisample/fix", { dry_run: true });
+document.getElementById("btn-ms-fix").onclick = () => runTo("ms-out", "/api/multisample/fix", { dry_run: false }, "Backup & repair broken/clipped .elmulti instruments?");
+document.getElementById("btn-ms-org-dry").onclick = () => runTo("ms-out", "/api/multisample/organize", { dry_run: true });
+document.getElementById("btn-ms-org").onclick = () => runTo("ms-out", "/api/multisample/organize", { dry_run: false }, "Organize unreferenced Multi Player instruments?");
+document.getElementById("btn-ms-rb").onclick = () => runTo("ms-out", "/api/multisample/rollback", { dry_run: false }, "Roll back Multi Player folder moves?");
+
+// Grainer & Singles
+document.getElementById("btn-gr-dry").onclick = () => runTo("gs-out", "/api/grainer/curate", { dry_run: true });
+document.getElementById("btn-gr-apply").onclick = () => runTo("gs-out", "/api/grainer/curate", { dry_run: false }, "Curate & transcode Grainer samples (48kHz/24-bit)?");
+document.getElementById("btn-sg-dry").onclick = () => runTo("gs-out", "/api/singles/curate", { dry_run: true });
+document.getElementById("btn-sg-apply").onclick = () => runTo("gs-out", "/api/singles/curate", { dry_run: false }, "Curate & normalize Single Player samples?");
+document.getElementById("btn-sg-rb").onclick = () => runTo("gs-out", "/api/singles/rollback", { dry_run: false }, "Roll back Single Player curation?");
+
+// Cleaner & Eject
+document.getElementById("btn-cl-dry").onclick = () => runTo("cl-out", "/api/clean-sd", { dry_run: true, all: true });
+document.getElementById("btn-cl-run").onclick = () => runTo("cl-out", "/api/clean-sd", { dry_run: false, all: true, eject: false }, "Clean all ._* / .DS_Store / __MACOSX ghost files on SD card?");
+document.getElementById("btn-cl-eject").onclick = () => runTo("cl-out", "/api/clean-sd", { dry_run: false, all: true, eject: true }, "Clean all ghost files and safely eject SD card?");
+
+refreshStatus();
+</script>
+</body>
+</html>

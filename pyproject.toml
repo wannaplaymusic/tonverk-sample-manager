@@ -50,6 +50,9 @@ tonverk-mgr = "tonverk_manager.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+tonverk_manager = ["locales/*.json", "web/static/*.html"]
+
 [tool.ruff]
 line-length = 110
 target-version = "py311"

@@ -40,9 +40,14 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..config import AppConfig, load_config
 from ..exporters import ExportResult, TonverkExporter
-from ..i18n import resolve_lang
+from ..i18n import next_lang, resolve_lang
 from ..models import DrumKit
-from ..onboarding import detect_tonverk_sd_card
+from ..onboarding import (
+    create_demo_sandbox,
+    detect_tonverk_sd_card,
+    ensure_config_file,
+    write_config_for_sd_root,
+)
 from ..validator import GhostCleanResult, ValidationReport, clean_appledouble_files
 from .audio import SampleAuditionPlayer
 from .strings import t
@@ -68,7 +73,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.config_path = config_path
         self.cfg: AppConfig = load_config(config_path)
-        self.lang: str = resolve_lang()
+        self.lang: str = resolve_lang(detect_system=True)
         self.snapshot: PipelineSnapshot | None = None
         self.current_kit: DrumKit | None = None
         self._scan_worker: ScanWorker | None = None
@@ -595,7 +600,7 @@ class MainWindow(QMainWindow):
 
     # -------------------------------------------------------------- i18n Switch
     def _toggle_language(self) -> None:
-        self.lang = "zh-TW" if self.lang == "en" else "en"
+        self.lang = next_lang(self.lang)
         self._apply_language()
         self._update_export_button_label()
         if self.current_kit is not None:
@@ -1364,6 +1369,35 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
+def _resolve_gui_config_with_onboarding(cfg_path: Path) -> Path | None:
+    """Ensure a usable config.toml exists before opening MainWindow (zero-config beginner flow)."""
+    example_path = cfg_path.parent / "config.example.toml"
+    resolved, _created, _status = ensure_config_file(cfg_path, example_path=example_path)
+    if resolved is not None:
+        return resolved
+
+    lang = resolve_lang(detect_system=True)
+    box = QMessageBox()
+    box.setWindowTitle(t(lang, "onboarding_title"))
+    box.setText(t(lang, "onboarding_msg"))
+    box.setIcon(QMessageBox.Icon.Information)
+    btn_pick = box.addButton(t(lang, "onboarding_pick_sd"), QMessageBox.ButtonRole.AcceptRole)
+    btn_demo = box.addButton(t(lang, "onboarding_demo"), QMessageBox.ButtonRole.ActionRole)
+    box.addButton(t(lang, "onboarding_cancel"), QMessageBox.ButtonRole.RejectRole)
+    box.exec()
+
+    clicked = box.clickedButton()
+    if clicked is btn_pick:
+        chosen = QFileDialog.getExistingDirectory(None, t(lang, "onboarding_pick_dialog"))
+        if not chosen:
+            return None
+        return write_config_for_sd_root(cfg_path, Path(chosen), example_path=example_path)
+    if clicked is btn_demo:
+        sandbox_dir = cfg_path.parent / "sandbox_tonverk"
+        return create_demo_sandbox(sandbox_dir)
+    return None
+
+
 def launch_app(config_path: Path | None = None) -> int:
     """Launch the standalone PySide6 desktop application."""
     app = QApplication.instance() or QApplication(sys.argv)
@@ -1371,6 +1405,10 @@ def launch_app(config_path: Path | None = None) -> int:
     app.setStyleSheet(SWISS_DARKROOM_QSS)
 
     cfg_path = config_path or (Path(__file__).resolve().parents[3] / "config.toml")
-    window = MainWindow(cfg_path)
+    resolved_cfg = _resolve_gui_config_with_onboarding(cfg_path)
+    if resolved_cfg is None:
+        return 0
+
+    window = MainWindow(resolved_cfg)
     window.show()
     return app.exec()
