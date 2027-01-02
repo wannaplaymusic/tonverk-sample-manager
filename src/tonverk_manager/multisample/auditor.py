@@ -273,6 +273,7 @@ def audit_multisamples(
             if f.is_file() and not f.name.startswith("._") and f.suffix.lower() == ".wav"
         ]
         disk_names = {f.name for f in d.iterdir() if f.is_file() and not f.name.startswith("._")}
+        disk_nfc = {unicodedata.normalize("NFC", name) for name in disk_names}
         total_bytes = sum(f.stat().st_size for f in wav_files)
 
         ia = InstrumentAudit(
@@ -322,8 +323,9 @@ def audit_multisamples(
                     if not isinstance(sref, str):
                         continue
                     if sref not in disk_names:
-                        # Check if file exists case/unicode-insensitively on macOS
-                        if (d / sref).is_file():
+                        # Check if file exists under a different Unicode normalization (NFC vs NFD)
+                        # or case/unicode-insensitively on macOS
+                        if unicodedata.normalize("NFC", sref) in disk_nfc or (d / sref).is_file():
                             ia.nfc_nfd_mismatch = True
                             if "macOS NFD vs Linux NFC link mismatch" not in ia.issues:
                                 ia.issues.append("macOS NFD vs Linux NFC link mismatch")

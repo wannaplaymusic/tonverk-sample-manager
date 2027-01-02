@@ -338,7 +338,7 @@ def clean_sd_ghost_files(
 
 def _resolve_macos_volume_root(root: Path) -> Path:
     """Collapse `/Volumes/<VOL>/sub/dir` to `/Volumes/<VOL>` for reliable `diskutil eject`."""
-    if len(root.parts) >= 3 and root.parts[0] == "/" and root.parts[1] == "Volumes":
+    if len(root.parts) >= 3 and root.parts[0] in ("/", "\\") and root.parts[1] == "Volumes":
         return Path("/Volumes") / root.parts[2]
     return root
 
