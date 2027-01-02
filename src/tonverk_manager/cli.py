@@ -26,7 +26,6 @@ from .exporters import TonverkExporter
 from .grainer import curate_grainer_library
 from .i18n import resolve_lang, t, tr
 from .models import PackingReport, SampleEntry
-from .safety import check_directory_writable, format_friendly_os_error
 from .multisample import (
     audit_multisamples,
     fix_multisamples,
@@ -40,6 +39,7 @@ from .onboarding import (
     run_init,
 )
 from .packer import DrumKitPacker, GradientKitPacker
+from .safety import check_directory_writable, format_friendly_os_error
 from .scanner import SampleScanner, save_catalog
 from .singles import curate_single_player_library, rollback_single_player_curation
 from .validator import (
