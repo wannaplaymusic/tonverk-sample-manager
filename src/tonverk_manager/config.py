@@ -25,6 +25,10 @@ class PathsConfig:
     source_root: Path
     output_dir: Path
     catalog_file: Path
+    gradient_output_dir: Path | None = None
+
+    def resolved_gradient_output_dir(self) -> Path:
+        return self.gradient_output_dir or (self.output_dir / "Gradient Sets")
 
 
 @dataclass
@@ -53,6 +57,10 @@ class GenreConfig:
     )
     overrides: dict[str, str] = field(default_factory=dict)
     aliases: dict[str, str] = field(default_factory=dict)
+    reroute_generic_genres: set[str] = field(
+        default_factory=lambda: {"kits", "individual hits", "shaker", "drum"}
+    )
+    subpath_genre_rules: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass
@@ -79,10 +87,14 @@ class DrumClassificationConfig:
 
 @dataclass
 class PackingConfig:
+    mode: str = "by_type"  # "by_type" | "gradient"
     slots_per_kit: int = 8
     remainder_policy: str = "include"  # "include" | "skip"
     min_samples_for_partial: int = 1
     kit_name_template: str = "{genre} {drum_type}-{index:02d}"
+    gradient_axes: tuple[str, ...] = ("decay", "bright")
+    gradient_drum_axes: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    gradient_kit_name_template: str = "{genre} {drum_type}-{axis}-{index:02d}"
 
 
 @dataclass
@@ -186,10 +198,17 @@ def load_config(config_path: str | Path) -> AppConfig:
         return (base_dir / p).resolve()
 
     paths_raw = raw.get("paths", {})
+    output_dir = _resolve_path(paths_raw.get("output_dir", "./output/Drum Sets"))
+    gradient_output_dir = (
+        _resolve_path(paths_raw["gradient_output_dir"])
+        if paths_raw.get("gradient_output_dir")
+        else output_dir / "Gradient Sets"
+    )
     paths = PathsConfig(
         source_root=_resolve_path(paths_raw.get("source_root", ".")),
-        output_dir=_resolve_path(paths_raw.get("output_dir", "./output/Drum Sets")),
+        output_dir=output_dir,
         catalog_file=_resolve_path(paths_raw.get("catalog_file", "./output/catalog.json")),
+        gradient_output_dir=gradient_output_dir,
     )
 
     scan_raw = raw.get("scan", {})
@@ -214,6 +233,17 @@ def load_config(config_path: str | Path) -> AppConfig:
         ),
         overrides={k: v for k, v in genre_raw.get("overrides", {}).items()},
         aliases={k.lower(): v for k, v in genre_raw.get("aliases", {}).items()},
+        reroute_generic_genres={
+            str(name).lower()
+            for name in genre_raw.get(
+                "reroute_generic_genres",
+                ["Kits", "Individual Hits", "Shaker", "Drum"],
+            )
+        },
+        subpath_genre_rules={
+            str(target_genre): tuple(str(kw).lower() for kw in kws)
+            for target_genre, kws in genre_raw.get("subpath_genre_rules", {}).items()
+        },
     )
 
     audio_raw = raw.get("audio", {})
@@ -240,17 +270,47 @@ def load_config(config_path: str | Path) -> AppConfig:
     )
 
     packing_raw = raw.get("packing", {})
+    packing_mode = str(packing_raw.get("mode", "by_type")).lower()
+    if packing_mode not in {"by_type", "gradient", "velocity_multikit"}:
+        raise ValueError(
+            f"Invalid packing.mode: {packing_mode!r} (expected 'by_type' or 'gradient')"
+        )
     remainder_policy = str(packing_raw.get("remainder_policy", "include")).lower()
     if remainder_policy not in {"include", "skip"}:
         raise ValueError(
             f"Invalid packing.remainder_policy: {remainder_policy!r} (expected 'include' or 'skip')"
         )
+    raw_axes = packing_raw.get("gradient_axes", ["decay", "bright"])
+    gradient_axes = tuple(str(a).lower() for a in raw_axes)
+    for ax in gradient_axes:
+        if ax not in {"decay", "bright"}:
+            raise ValueError(
+                f"Invalid packing.gradient_axes entry: {ax!r} (expected 'decay' or 'bright')"
+            )
+    gradient_drum_axes: dict[str, tuple[str, ...]] = {}
+    for dt_name, dt_axes in packing_raw.get("gradient_drum_axes", {}).items():
+        parsed = tuple(str(a).lower() for a in dt_axes)
+        for ax in parsed:
+            if ax not in {"decay", "bright"}:
+                raise ValueError(
+                    f"Invalid packing.gradient_drum_axes[{dt_name!r}] entry: {ax!r}"
+                )
+        gradient_drum_axes[str(dt_name).lower()] = parsed
     packing = PackingConfig(
+        mode=packing_mode,
         slots_per_kit=int(packing_raw.get("slots_per_kit", 8)),
         remainder_policy=remainder_policy,
         min_samples_for_partial=int(packing_raw.get("min_samples_for_partial", 1)),
         kit_name_template=str(
             packing_raw.get("kit_name_template", "{genre} {drum_type}-{index:02d}")
+        ),
+        gradient_axes=gradient_axes,
+        gradient_drum_axes=gradient_drum_axes,
+        gradient_kit_name_template=str(
+            packing_raw.get(
+                "gradient_kit_name_template",
+                "{genre} {drum_type}-{axis}-{index:02d}",
+            )
         ),
     )
 

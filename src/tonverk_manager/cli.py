@@ -38,7 +38,7 @@ from .onboarding import (
     run_doctor,
     run_init,
 )
-from .packer import DrumKitPacker
+from .packer import DrumKitPacker, GradientKitPacker
 from .scanner import SampleScanner, save_catalog
 from .singles import curate_single_player_library, rollback_single_player_curation
 from .validator import (
@@ -65,8 +65,23 @@ def _default_config_path() -> Path:
 def _apply_cli_overrides(cfg: AppConfig, args: argparse.Namespace) -> AppConfig:
     if getattr(args, "source", None):
         cfg.paths.source_root = Path(args.source).expanduser().resolve()
+    if getattr(args, "mode", None):
+        cfg.packing.mode = args.mode
+    if getattr(args, "axes", None):
+        parsed_axes = tuple(
+            a.strip().lower() for a in str(args.axes).split(",") if a.strip()
+        )
+        for ax in parsed_axes:
+            if ax not in {"decay", "bright"}:
+                raise ValueError(f"Invalid --axes value: {ax!r} (expected 'decay' or 'bright')")
+        if parsed_axes:
+            cfg.packing.gradient_axes = parsed_axes
     if getattr(args, "output", None):
-        cfg.paths.output_dir = Path(args.output).expanduser().resolve()
+        explicit_out = Path(args.output).expanduser().resolve()
+        cfg.paths.output_dir = explicit_out
+        cfg.paths.gradient_output_dir = explicit_out
+    elif cfg.packing.mode == "gradient":
+        cfg.paths.output_dir = cfg.paths.resolved_gradient_output_dir()
     if getattr(args, "remainder", None):
         cfg.packing.remainder_policy = args.remainder
     if getattr(args, "min_partial", None) is not None:
@@ -104,6 +119,7 @@ def _run_pipeline(
     )
 
     classifier = SampleClassifier(cfg.genre, cfg.drum_classification, cfg.audio)
+    is_gradient = cfg.packing.mode == "gradient"
     if genre_filter:
         wanted = {g.lower() for g in genre_filter}
         filtered: list[SampleEntry] = []
@@ -112,16 +128,23 @@ def _run_pipeline(
                 g = classifier.genre_classifier.extract_genre_for_entry(e)
                 if g.lower() in wanted:
                     filtered.append(e)
-        classifier.classify_all(filtered, analyze_audio=True)
+        classifier.classify_all(filtered, analyze_audio=True, analyze_features=is_gradient)
     else:
-        classifier.classify_all(entries, analyze_audio=True)
+        classifier.classify_all(entries, analyze_audio=True, analyze_features=is_gradient)
         filtered = entries
 
-    packer = DrumKitPacker(
-        cfg.packing,
-        cfg.tonverk.slots,
-        deduplicate=cfg.audio.deduplicate,
-    )
+    if is_gradient:
+        packer: DrumKitPacker | GradientKitPacker = GradientKitPacker(
+            cfg.packing,
+            cfg.tonverk.slots,
+            deduplicate=cfg.audio.deduplicate,
+        )
+    else:
+        packer = DrumKitPacker(
+            cfg.packing,
+            cfg.tonverk.slots,
+            deduplicate=cfg.audio.deduplicate,
+        )
     report = packer.pack(filtered)
     return entries, classifier, report
 
@@ -714,6 +737,15 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("-c", "--config", type=Path, default=_default_config_path(), help="Path to config.toml")
     parser.add_argument("--source", help="Override raw sample library root directory")
     parser.add_argument("--output", help="Override .eldrum Drum Sets output directory")
+    parser.add_argument(
+        "--mode",
+        choices=["by_type", "gradient"],
+        help="Packing mode: 'by_type' (classic) or 'gradient' (acoustic left->right sets)",
+    )
+    parser.add_argument(
+        "--axes",
+        help="Comma-separated gradient axes for --mode gradient (e.g. 'decay,bright' or 'decay')",
+    )
     parser.add_argument("--genre", action="append", help="Filter to specific genre(s), repeatable")
     parser.add_argument("--remainder", choices=["include", "skip"], help="Policy for partial (<8) kits")
     parser.add_argument("--min-partial", type=int, help="Minimum samples required for partial kit (1..8)")

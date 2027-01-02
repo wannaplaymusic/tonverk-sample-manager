@@ -8,6 +8,8 @@
 source_root = "/Volumes/TONVERK/Samples"
 # Target output directory for generated .eldrum Drum Kits
 output_dir = "/Volumes/TONVERK/User/Drum Sets"
+# Independent output directory for acoustic-gradient 1x8 sets (--mode gradient)
+gradient_output_dir = "/Volumes/TONVERK/User/Drum Sets/Gradient Sets"
 # Scan catalog JSON cache
 catalog_file = "./output/catalog.json"
 
@@ -108,10 +110,13 @@ category = "Perc"
 keywords = ["perc", "percussion", "bongo", "conga", "clave", "cowbell", "woodblock", "agogo", "bell", "snap", "click", "zap"]
 
 [packing]
+mode = "by_type"
 slots_per_kit = 8
 remainder_policy = "include"
 min_samples_for_partial = 1
 kit_name_template = "{genre} {drum_type}-{index:02d}"
+gradient_axes = ["decay", "bright"]
+gradient_kit_name_template = "{genre} {drum_type}-{axis}-{index:02d}"
 
 [tonverk]
 file_extension = ".eldrum"

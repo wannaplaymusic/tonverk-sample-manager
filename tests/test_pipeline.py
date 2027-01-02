@@ -10,7 +10,7 @@ import unittest
 import wave
 from pathlib import Path
 
-from tonverk_manager.audio_meta import detect_loop, inspect_wav
+from tonverk_manager.audio_meta import WavInfo, analyze_oneshot_features, detect_loop, inspect_wav
 from tonverk_manager.classifier import DrumClassifier, GenreClassifier, SampleClassifier
 from tonverk_manager.cli import main as cli_main
 from tonverk_manager.config import (
@@ -24,7 +24,7 @@ from tonverk_manager.config import (
     TonverkConfig,
 )
 from tonverk_manager.exporters.tonverk import TonverkExporter
-from tonverk_manager.packer import DrumKitPacker
+from tonverk_manager.packer import DrumKitPacker, GradientKitPacker
 from tonverk_manager.scanner import SampleScanner
 from tonverk_manager.validator import (
     clean_sd_ghost_files,
@@ -326,6 +326,156 @@ class TestFullCardGhostCleaner(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertFalse((sd / "Elektron" / ".DS_Store").exists())
             self.assertFalse((sd / "Samples" / "Synths" / ".DS_Store").exists())
+
+
+class TestGradientSetsAndStrayFixes(unittest.TestCase):
+    def test_effective_decay_immune_to_trailing_silence_and_brightness(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Short 80ms hat padded with 1.0s of silence (total 1.08s)
+            short_padded = _make_decay_oneshot(0.08, freq=6000.0) + [0] * 48000
+            p_short = root / "CH_01.wav"
+            _write_pcm_wav(p_short, short_padded)
+
+            # True 0.7s open hat (shorter raw file than padded CH, but longer effective decay!)
+            long_open = _make_decay_oneshot(0.70, freq=6000.0)
+            p_open = root / "OH_01.wav"
+            _write_pcm_wav(p_open, long_open)
+
+            # Dark 120Hz kick vs Bright 4500Hz hat
+            p_dark = root / "Kick_Dark.wav"
+            _write_pcm_wav(p_dark, _make_decay_oneshot(0.25, freq=120.0))
+
+            f_short = analyze_oneshot_features(p_short, inspect_wav(p_short), stem="CH_01", drum_type="Hat")
+            f_open = analyze_oneshot_features(p_open, inspect_wav(p_open), stem="OH_01", drum_type="Hat")
+            f_dark = analyze_oneshot_features(p_dark, inspect_wav(p_dark), stem="Kick_Dark", drum_type="Kick")
+
+            self.assertIsNotNone(f_short.effective_decay_sec)
+            self.assertIsNotNone(f_open.effective_decay_sec)
+            assert f_short.effective_decay_sec is not None and f_open.effective_decay_sec is not None
+            self.assertLess(f_short.effective_decay_sec, f_open.effective_decay_sec)
+            self.assertEqual(f_short.hat_openness_hint, -1)
+            self.assertEqual(f_open.hat_openness_hint, 1)
+
+            assert f_dark.brightness_hz is not None and f_open.brightness_hz is not None
+            self.assertLess(f_dark.brightness_hz, f_open.brightness_hz)
+
+    def test_smpl_loop_rescues_decaying_oneshot_but_blocks_rhythmic_loop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            p_hit = root / "DNB_HIHAT_13.wav"
+            _write_pcm_wav(p_hit, _make_decay_oneshot(1.5, freq=5000.0))
+            base = inspect_wav(p_hit)
+            fake_smpl_hit = WavInfo(**{**base.__dict__, "has_smpl_loop": True})
+            is_loop, _ = detect_loop(
+                p_hit, stem="DNB_HIHAT_13", subfolders=[], drum_type="Hat", info=fake_smpl_hit
+            )
+            self.assertFalse(is_loop)
+
+            p_loop = root / "DNB_BREAK.wav"
+            _write_pcm_wav(p_loop, _make_rhythmic_loop(1.5, hits=6))
+            base_l = inspect_wav(p_loop)
+            fake_smpl_loop = WavInfo(**{**base_l.__dict__, "has_smpl_loop": True})
+            is_loop2, reason2 = detect_loop(
+                p_loop, stem="DNB_RHYTHM_X", subfolders=[], drum_type="Hat", info=fake_smpl_loop
+            )
+            self.assertTrue(is_loop2)
+            self.assertIn("smpl_loop", reason2)
+
+    def test_subpath_genre_rerouting_for_generic_containers(self) -> None:
+        from tonverk_manager.models import SampleEntry
+
+        gc = GenreClassifier(
+            GenreConfig(
+                container_folders={"drum sample"},
+                reroute_generic_genres={"kits", "individual hits", "shaker", "drum"},
+                subpath_genre_rules={
+                    "Funk": ("funky", "funk"),
+                    "House": ("house",),
+                    "Trap": ("trappy", "trap"),
+                },
+            )
+        )
+        e_funk = SampleEntry(
+            abs_path=Path("/tmp/a.wav"),
+            rel_path="Drum Sample/Kits/DMX/04. Funky Color/CH DMX.wav",
+            top_folder="Drum Sample",
+            subfolders=["Kits", "DMX", "04. Funky Color"],
+            filename="CH DMX.wav",
+            stem="CH DMX",
+            extension=".wav",
+            size_bytes=100,
+        )
+        e_metal = SampleEntry(
+            abs_path=Path("/tmp/b.wav"),
+            rel_path="Drum Sample/Individual Hits/02. Snare Drum/SD Modular Tight Metal.wav",
+            top_folder="Drum Sample",
+            subfolders=["Individual Hits", "02. Snare Drum"],
+            filename="SD Modular Tight Metal.wav",
+            stem="SD Modular Tight Metal",
+            extension=".wav",
+            size_bytes=100,
+        )
+        self.assertEqual(gc.extract_genre_for_entry(e_funk), "Funk")
+        self.assertEqual(gc.extract_genre_for_entry(e_metal), "Individual Hits")
+
+    def test_gradient_packer_stratified_dual_axis_and_partial(self) -> None:
+        from tonverk_manager.models import SampleEntry
+
+        entries = [
+            SampleEntry(
+                abs_path=Path(f"/tmp/hat_{i}.wav"),
+                rel_path=f"Techno Pack/Hat_{i:02d}.wav",
+                top_folder="Techno Pack",
+                subfolders=[],
+                filename=f"Hat_{i:02d}.wav",
+                stem=f"Hat_{i:02d}",
+                extension=".wav",
+                size_bytes=100,
+                genre="Techno",
+                drum_type="Hat",
+                effective_decay_sec=0.05 * (i + 1),
+                brightness_hz=1000.0 * (15 - i),  # Opposite order to decay!
+                content_hash=f"h{i}",
+            )
+            for i in range(15)
+        ]
+
+        packer = GradientKitPacker(
+            PackingConfig(
+                mode="gradient",
+                slots_per_kit=8,
+                remainder_policy="include",
+                min_samples_for_partial=1,
+                gradient_axes=("decay", "bright"),
+            ),
+            DEFAULT_SLOTS,
+            deduplicate=True,
+        )
+        report = packer.pack(entries)
+        # 15 samples -> 2 kits (8 + 7) per axis * 2 axes = 4 kits
+        self.assertEqual(len(report.kits), 4)
+        decay_kits = [k for k in report.kits if "-Decay-" in k.name]
+        bright_kits = [k for k in report.kits if "-Bright-" in k.name]
+        self.assertEqual(len(decay_kits), 2)
+        self.assertEqual(len(bright_kits), 2)
+        self.assertEqual([k.sample_count for k in decay_kits], [8, 7])
+
+        # Every Decay kit must be strictly ascending in decay and span short -> long
+        for k in decay_kits:
+            vals = [s.sample.effective_decay_sec for s in k.slots]
+            self.assertEqual(vals, sorted(vals))
+            assert vals[0] is not None and vals[-1] is not None
+            self.assertLessEqual(vals[0], 0.16)
+            self.assertGreaterEqual(vals[-1], 0.65)
+
+        # Every Bright kit must be strictly ascending in brightness (dark -> bright)
+        for k in bright_kits:
+            vals = [s.sample.brightness_hz for s in k.slots]
+            self.assertEqual(vals, sorted(vals))
+            assert vals[0] is not None and vals[-1] is not None
+            self.assertLessEqual(vals[0], 3000.0)
+            self.assertGreaterEqual(vals[-1], 13000.0)
 
 
 if __name__ == "__main__":

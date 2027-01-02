@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from collections.abc import Iterable
 
-from .audio_meta import detect_loop, inspect_wav
+from .audio_meta import analyze_oneshot_features, detect_loop, inspect_wav
 from .config import AudioAnalysisConfig, DrumClassificationConfig, GenreConfig
 from .models import SampleEntry
 
@@ -40,6 +40,17 @@ class GenreClassifier:
             """,
             re.IGNORECASE | re.VERBOSE,
         )
+        # Compiled subpath genre rerouting rules for generic container buckets
+        self._subpath_genre_res: list[tuple[str, re.Pattern[str]]] = []
+        for target_genre, keywords in config.subpath_genre_rules.items():
+            if not keywords:
+                continue
+            escaped = [re.escape(kw) for kw in sorted(keywords, key=len, reverse=True)]
+            pattern = re.compile(
+                "|".join(rf"(?<![a-zA-Z]){kw}(?![a-zA-Z])" for kw in escaped),
+                re.IGNORECASE,
+            )
+            self._subpath_genre_res.append((target_genre, pattern))
 
     def is_excluded(self, folder_name: str) -> bool:
         return folder_name.lower() in self.config.exclude_folders
@@ -55,8 +66,23 @@ class GenreClassifier:
 
     def extract_genre_for_entry(self, entry: SampleEntry) -> str:
         if self.is_container(entry.top_folder) and entry.subfolders:
-            return self.extract_genre(entry.subfolders[0])
-        return self.extract_genre(entry.top_folder)
+            base_genre = self.extract_genre(entry.subfolders[0])
+        else:
+            base_genre = self.extract_genre(entry.top_folder)
+
+        # If the sample landed in a generic container bucket (e.g. Kits / Individual Hits / Shaker),
+        # check deeper subfolders and filename for explicit musical genre tags.
+        if (
+            self._subpath_genre_res
+            and base_genre.lower() in self.config.reroute_generic_genres
+        ):
+            search_texts = list(entry.subfolders[1:]) + [entry.stem]
+            for text in search_texts:
+                for target_genre, pattern in self._subpath_genre_res:
+                    if pattern.search(text):
+                        return target_genre
+
+        return base_genre
 
     def extract_genre(self, folder_name: str) -> str:
         # 1. Exact override takes highest priority
@@ -171,10 +197,13 @@ class SampleClassifier:
         entries: Iterable[SampleEntry],
         *,
         analyze_audio: bool = True,
+        analyze_features: bool = False,
     ) -> list[SampleEntry]:
         result: list[SampleEntry] = []
         need_wav_read = analyze_audio and (
-            self.audio_config.filter_loops or self.audio_config.deduplicate
+            self.audio_config.filter_loops
+            or self.audio_config.deduplicate
+            or analyze_features
         )
         for entry in entries:
             if self.genre_classifier.is_excluded(entry.top_folder):
@@ -217,6 +246,18 @@ class SampleClassifier:
                         )
                         entry.is_loop = is_loop
                         entry.loop_reason = reason
+
+                    if analyze_features and not entry.is_loop:
+                        feats = analyze_oneshot_features(
+                            entry.abs_path,
+                            info,
+                            stem=entry.stem,
+                            subfolders=entry.subfolders,
+                            drum_type=entry.drum_type,
+                        )
+                        entry.effective_decay_sec = feats.effective_decay_sec
+                        entry.brightness_hz = feats.brightness_hz
+                        entry.hat_openness_hint = feats.hat_openness_hint
             result.append(entry)
         return result
 

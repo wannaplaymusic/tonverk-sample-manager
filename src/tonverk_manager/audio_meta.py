@@ -38,6 +38,15 @@ class WavInfo:
         )
 
 
+@dataclass(frozen=True)
+class OneshotFeatures:
+    """Lightweight acoustic descriptors for gradient kit ordering."""
+
+    effective_decay_sec: float | None = None
+    brightness_hz: float | None = None
+    hat_openness_hint: int = 0  # -1 = closed, 0 = neutral, +1 = open
+
+
 _LOOP_FOLDER_RE = re.compile(
     r"(?:^|[\s._\-])(?:loops?|breaks?|breakbeats?|top[\s._\-]?loops?|full[\s._\-]?loops?|grooves?|patterns?)(?:$|[\s._\-])",
     re.IGNORECASE,
@@ -56,6 +65,14 @@ _BPM_TAG_RE = re.compile(
 )
 _ONESHOT_NAME_RE = re.compile(
     r"(?:^|[^a-zA-Z])(?:one[\s._\-]?shot|oneshot)(?:[^a-zA-Z]|$)",
+    re.IGNORECASE,
+)
+_CLOSED_HAT_HINT_RE = re.compile(
+    r"(?:^|[^a-zA-Z])(?:chh?|closed[\s._\-]?hat|cl[\s._\-]?hat|closed|tight)(?:[^a-zA-Z]|$)",
+    re.IGNORECASE,
+)
+_OPEN_HAT_HINT_RE = re.compile(
+    r"(?:^|[^a-zA-Z])(?:ohh?|open[\s._\-]?hat|op[\s._\-]?hat|open|sizzle)(?:[^a-zA-Z]|$)",
     re.IGNORECASE,
 )
 
@@ -235,7 +252,18 @@ def detect_loop(
     if info.acid_is_oneshot is False:
         return True, "wav_chunk:acid_loop"
     if info.has_smpl_loop and (info.duration_sec or 0.0) >= 1.2:
-        return True, "wav_chunk:smpl_loop"
+        # Many sampler/DAW-exported drum one-shots carry an embedded `smpl` chunk.
+        # When envelope analysis is available on PCM/float WAVs, verify whether the
+        # audio actually has multi-peak rhythmic loop energy before rejecting it.
+        can_check_env = enable_envelope_analysis and (
+            (info.is_pcm and info.bit_depth in (16, 24, 32)) or info.is_float32
+        )
+        if can_check_env:
+            is_env_loop, env_reason = _analyze_envelope_is_loop(path, info)
+            if is_env_loop:
+                return True, f"wav_chunk:smpl_loop+{env_reason}"
+        else:
+            return True, "wav_chunk:smpl_loop"
 
     # --- Signal 3: Category-aware duration bounds ---
     dur = info.duration_sec
@@ -267,3 +295,182 @@ def detect_loop(
         return True, f"duration:{dur:.2f}s>{soft_limit:.1f}s"
 
     return False, ""
+
+
+def _detect_hat_openness_hint(stem: str, subfolders: list[str] | None = None) -> int:
+    """Return -1 for closed hat hints, +1 for open hat hints, 0 for neutral."""
+    texts = [stem]
+    if subfolders:
+        texts.extend(subfolders)
+    for text in texts:
+        is_open = bool(_OPEN_HAT_HINT_RE.search(text))
+        is_closed = bool(_CLOSED_HAT_HINT_RE.search(text))
+        if is_open and not is_closed:
+            return 1
+        if is_closed and not is_open:
+            return -1
+    return 0
+
+
+def analyze_oneshot_features(
+    path: Path,
+    info: WavInfo,
+    *,
+    stem: str = "",
+    subfolders: list[str] | None = None,
+    drum_type: str | None = None,
+) -> OneshotFeatures:
+    """Compute lightweight effective decay (sec) and brightness (Hz) in pure Python.
+
+    - Effective decay blends the -26 dB tail duration from onset with the 90%
+      cumulative energy time, making it immune to trailing silence in WAV files.
+    - Brightness is the energy-weighted zero-crossing frequency (Hz) over active
+      windows (>= 15% of peak RMS), naturally separating dark/sub hits from
+      bright/crisp hits without external DSP libraries.
+    """
+    hat_hint = (
+        _detect_hat_openness_hint(stem, subfolders) if drum_type == "Hat" else 0
+    )
+
+    supported = (info.is_pcm and info.bit_depth in (16, 24, 32)) or info.is_float32
+    if (
+        not supported
+        or not info.bit_depth
+        or not info.channels
+        or not info.sample_rate
+        or info.data_size <= 0
+    ):
+        return OneshotFeatures(
+            effective_decay_sec=info.duration_sec,
+            brightness_hz=None,
+            hat_openness_hint=hat_hint,
+        )
+
+    bytes_per_sample = info.bit_depth // 8
+    frame_size = bytes_per_sample * info.channels
+    total_frames = info.data_size // frame_size
+    if total_frames < 64:
+        return OneshotFeatures(
+            effective_decay_sec=info.duration_sec,
+            brightness_hz=None,
+            hat_openness_hint=hat_hint,
+        )
+
+    # Cap analysis span to first 6.0 seconds for speed on long reverb tails
+    max_frames = min(total_frames, int(info.sample_rate * 6.0))
+    num_windows = 48
+    window_frames = min(256, max(32, max_frames // (num_windows * 2)))
+    if max_frames <= window_frames:
+        num_windows = 1
+        step_frames = 1
+    else:
+        step_frames = max(1, (max_frames - window_frames) // max(1, num_windows - 1))
+
+    rms_values: list[float] = []
+    zcr_hz_values: list[float] = []
+    window_times: list[float] = []
+
+    try:
+        with path.open("rb") as f:
+            for i in range(num_windows):
+                frame_idx = min(i * step_frames, max(0, max_frames - window_frames))
+                f.seek(info.data_offset + frame_idx * frame_size)
+                raw = f.read(window_frames * frame_size)
+                if len(raw) < frame_size:
+                    break
+                vals = decode_pcm_bytes(
+                    raw,
+                    bits_per_sample=info.bit_depth,
+                    is_float=info.is_float32,
+                    channels=info.channels,
+                    first_channel_only=True,
+                )
+                n_vals = len(vals)
+                if n_vals < 2:
+                    continue
+
+                sq_sum = 0.0
+                crossings = 0
+                prev = vals[0]
+                sq_sum += prev * prev
+                for cur in vals[1:]:
+                    sq_sum += cur * cur
+                    if (prev >= 0.0 and cur < 0.0) or (prev < 0.0 and cur >= 0.0):
+                        crossings += 1
+                    prev = cur
+
+                rms = math.sqrt(sq_sum / n_vals)
+                # Zero crossings per second / 2 approximates dominant frequency in Hz
+                zcr_hz = (crossings * info.sample_rate) / (2.0 * (n_vals - 1))
+                rms_values.append(rms)
+                zcr_hz_values.append(zcr_hz)
+                window_times.append((frame_idx + window_frames * 0.5) / info.sample_rate)
+    except OSError:
+        return OneshotFeatures(
+            effective_decay_sec=info.duration_sec,
+            brightness_hz=None,
+            hat_openness_hint=hat_hint,
+        )
+
+    if not rms_values:
+        return OneshotFeatures(
+            effective_decay_sec=info.duration_sec,
+            brightness_hz=None,
+            hat_openness_hint=hat_hint,
+        )
+
+    peak_rms = max(rms_values)
+    if peak_rms < 1e-5:
+        return OneshotFeatures(
+            effective_decay_sec=0.0,
+            brightness_hz=0.0,
+            hat_openness_hint=hat_hint,
+        )
+
+    peak_idx = rms_values.index(peak_rms)
+    onset_idx = 0
+    for i, r in enumerate(rms_values):
+        if r >= 0.10 * peak_rms:
+            onset_idx = i
+            break
+
+    onset_t = window_times[onset_idx]
+
+    # 1. Tail duration where RMS stays >= 5% of peak (~ -26 dB)
+    tail_idx = peak_idx
+    for i in range(len(rms_values) - 1, peak_idx - 1, -1):
+        if rms_values[i] >= 0.05 * peak_rms:
+            tail_idx = i
+            break
+    t_tail = max(0.005, window_times[tail_idx] - onset_t)
+
+    # 2. Cumulative 90% energy time from onset
+    energies = [r * r for r in rms_values[onset_idx:]]
+    total_energy = sum(energies)
+    t_e90 = t_tail
+    if total_energy > 0.0:
+        acc = 0.0
+        target = 0.90 * total_energy
+        for offset, e in enumerate(energies):
+            acc += e
+            if acc >= target:
+                t_e90 = max(0.005, window_times[onset_idx + offset] - onset_t)
+                break
+
+    effective_decay = round(0.5 * t_tail + 0.5 * t_e90, 4)
+
+    # 3. Energy-weighted ZCR brightness over active windows (>= 15% of peak RMS)
+    w_sum = 0.0
+    wz_sum = 0.0
+    for r, z in zip(rms_values, zcr_hz_values, strict=True):
+        if r >= 0.15 * peak_rms:
+            w = r * r
+            w_sum += w
+            wz_sum += w * z
+    brightness_hz = round(wz_sum / w_sum, 1) if w_sum > 0.0 else 0.0
+
+    return OneshotFeatures(
+        effective_decay_sec=effective_decay,
+        brightness_hz=brightness_hz,
+        hat_openness_hint=hat_hint,
+    )

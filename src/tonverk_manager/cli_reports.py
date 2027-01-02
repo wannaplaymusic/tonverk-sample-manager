@@ -107,7 +107,16 @@ def print_preview_report(
                 for k in kits:
                     print(f"        [{k.name}]")
                     for slot in k.slots:
-                        print(f"          pitch={slot.pitch} ({slot.key_center:.1f}) <- {slot.sample.rel_path}")
+                        meta_parts: list[str] = []
+                        if slot.sample.effective_decay_sec is not None:
+                            meta_parts.append(f"decay={slot.sample.effective_decay_sec * 1000:.0f}ms")
+                        if slot.sample.brightness_hz is not None:
+                            meta_parts.append(f"bright={slot.sample.brightness_hz:.0f}Hz")
+                        meta_str = f"  [{', '.join(meta_parts)}]" if meta_parts else ""
+                        print(
+                            f"          pitch={slot.pitch} ({slot.key_center:.1f}) <- "
+                            f"{slot.sample.rel_path}{meta_str}"
+                        )
 
     if report.skipped_remainders:
         print(f"\n{tr(lang, 'Skipped Remainders:', '略過的未滿 8 格餘數 (Skipped Remainders):')}")

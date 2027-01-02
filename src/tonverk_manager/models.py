@@ -45,6 +45,10 @@ class SampleEntry:
     content_hash: str = ""
     is_loop: bool = False
     loop_reason: str = ""
+    # Acoustic gradient descriptors (Gradient Sets)
+    effective_decay_sec: float | None = None
+    brightness_hz: float | None = None
+    hat_openness_hint: int = 0
     # Phase 2 extensibility fields
     tags: list[str] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -70,6 +74,9 @@ class SampleEntry:
             "content_hash": self.content_hash,
             "is_loop": self.is_loop,
             "loop_reason": self.loop_reason,
+            "effective_decay_sec": self.effective_decay_sec,
+            "brightness_hz": self.brightness_hz,
+            "hat_openness_hint": self.hat_openness_hint,
             "tags": self.tags,
             "metadata": self.metadata,
         }
