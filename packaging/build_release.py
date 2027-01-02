@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-platform PyInstaller Release packager with embedded FFmpeg (`--onedir` archive).
+"""Cross-platform PyInstaller Release packager with embedded standalone FFmpeg (`--onedir` archive).
 
 Usage:
     python3 packaging/build_release.py [--ffmpeg /path/to/ffmpeg] [--dry-run]
@@ -11,6 +11,7 @@ import argparse
 import os
 import platform
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -22,11 +23,25 @@ APP_NAME = "TonverkSampleManager"
 def _platform_tag() -> str:
     sys_name = platform.system().lower()
     arch = platform.machine().lower()
+    if arch in {"amd64", "x64"}:
+        arch = "x86_64" if sys_name != "windows" else "amd64"
     if sys_name == "darwin":
         return f"macos-{arch}"
     if sys_name == "windows":
         return f"windows-{arch}"
     return f"linux-{arch}"
+
+
+def stage_ffmpeg_binary(src_ffmpeg: Path) -> Path:
+    """Copy FFmpeg binary to a normalized `ffmpeg` / `ffmpeg.exe` filename for bundling into `bin/`."""
+    exe_name = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+    stage_dir = ROOT_DIR / "build" / "ffmpeg_stage"
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    staged = stage_dir / exe_name
+    shutil.copy2(src_ffmpeg, staged)
+    if sys.platform != "win32":
+        staged.chmod(staged.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return staged
 
 
 def build_pyinstaller_cmd(ffmpeg_path: Path | None) -> list[str]:
@@ -83,9 +98,13 @@ def main(argv: list[str] | None = None) -> int:
         if found:
             ffmpeg_bin = Path(found).resolve()
 
-    cmd = build_pyinstaller_cmd(ffmpeg_bin)
+    staged_ffmpeg: Path | None = None
+    if ffmpeg_bin is not None:
+        staged_ffmpeg = ffmpeg_bin if args.dry_run else stage_ffmpeg_binary(ffmpeg_bin)
+
+    cmd = build_pyinstaller_cmd(staged_ffmpeg)
     print(f"[build_release] Platform : {_platform_tag()}")
-    print(f"[build_release] FFmpeg   : {ffmpeg_bin or 'NOT FOUND (Grainer/Single will use system PATH)'}")
+    print(f"[build_release] FFmpeg   : {staged_ffmpeg or 'NOT FOUND (Grainer/Single will use system PATH)'}")
     print(f"[build_release] Command  : {' '.join(cmd)}")
 
     if args.dry_run:

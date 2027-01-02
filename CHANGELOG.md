@@ -3,6 +3,12 @@
 All notable changes to **Tonverk Sample Manager** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2027-01-02
+
+### Fixed & Added
+- **Intel Mac (`x86_64`) Native Standalone Release**: Added `macos-15-intel` to `.github/workflows/release.yml` so both Apple Silicon (`TonverkSampleManager-macos-arm64.zip`) and Intel Mac (`TonverkSampleManager-macos-x86_64.zip`) users get native zero-install downloads.
+- **Self-Contained Static FFmpeg Bundling**: Switched Release CI from dynamically-linked Homebrew/apt FFmpeg to standalone static FFmpeg binaries (`imageio-ffmpeg` at build time, staged to `bin/ffmpeg(.exe)`), eliminating missing-dylib errors on clean macOS/Linux machines without Homebrew.
+
 ## [0.4.0] - 2027-01-02
 
 ### Added
