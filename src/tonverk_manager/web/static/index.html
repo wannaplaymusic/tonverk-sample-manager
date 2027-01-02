@@ -126,16 +126,18 @@
   .onboarding h2 { margin: 0 0 6px; font-size: 15px; }
   .onboarding p { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-  input[type="text"] {
+  input[type="text"], select {
     background: var(--bg);
     color: var(--text);
     border: 1px solid var(--border);
     padding: 7px 10px;
     font-family: var(--mono);
     font-size: 12px;
+    border-radius: 2px;
+  }
+  input[type="text"] {
     min-width: 320px;
     flex: 1;
-    border-radius: 2px;
   }
   nav.tabs {
     display: flex;
@@ -286,6 +288,19 @@
   <!-- TAB 1: DRUMS -->
   <section id="tab-drums" class="panel active">
     <div class="card">
+      <div class="row" style="margin-bottom:10px;">
+        <label style="font-size:12px;color:var(--muted);" data-w="lbl_mode">Packing Mode:</label>
+        <select id="drum-mode">
+          <option value="by_type" data-w="mode_by_type">Classic (by_type)</option>
+          <option value="gradient" data-w="mode_gradient">Acoustic Gradient 1x8 (gradient)</option>
+        </select>
+        <label id="lbl-drum-axes" style="font-size:12px;color:var(--muted);display:none;" data-w="lbl_axes">Gradient Axes:</label>
+        <select id="drum-axes" style="display:none;">
+          <option value="decay,bright">decay,bright (Tight→Long + Dark→Bright)</option>
+          <option value="decay">decay (Tight→Long)</option>
+          <option value="bright">bright (Dark→Bright)</option>
+        </select>
+      </div>
       <div class="row">
         <button class="primary" id="btn-drum-preview" data-i18n="btn_scan">Scan Preview (Dry-Run)</button>
         <button id="btn-drum-build" data-w="btn_apply_drums">2. Export .eldrum Kits</button>
@@ -301,7 +316,7 @@
           <h3 id="kit-title" data-i18n="no_kit_selected">No Drum Kit Selected</h3>
           <p class="hint" data-i18n="no_kit_hint">Run Scan Preview, click any kit on the left, then press 1–8 to audition (16/24/32-bit float WAV supported) or Space to stop.</p>
           <table>
-            <thead><tr><th>#</th><th>Pitch</th><th>Sample</th><th>Dur</th><th>Play</th></tr></thead>
+            <thead><tr><th>#</th><th>Pitch</th><th>Sample</th><th>Dur / Gradient</th><th>Play</th></tr></thead>
             <tbody id="slot-tbody"></tbody>
           </table>
           <pre id="drum-toml" class="out" style="max-height:200px;"></pre>
@@ -399,6 +414,10 @@ const TOKEN = "__TONVERK_TOKEN__";
 const WEB_I18N = {
   en: {
     set_sd: "Set SD Card Folder",
+    lbl_mode: "Packing Mode:",
+    mode_by_type: "Classic (by_type)",
+    mode_gradient: "Acoustic Gradient 1x8 (gradient)",
+    lbl_axes: "Gradient Axes:",
     tab_drums: "Subtracks Drums (.eldrum)",
     tab_wt: "Wavefinder Wavetables",
     tab_multi: "Multi Player (.elmulti)",
@@ -424,6 +443,10 @@ const WEB_I18N = {
   },
   "zh-TW": {
     set_sd: "設定 SD 卡目錄",
+    lbl_mode: "打包模式:",
+    mode_by_type: "經典分類 (by_type)",
+    mode_gradient: "聲學漸層 1×8 (gradient)",
+    lbl_axes: "漸層軸向:",
     tab_drums: "Subtracks 鼓組 (.eldrum)",
     tab_wt: "Wavefinder 波表",
     tab_multi: "Multi Player (.elmulti)",
@@ -449,6 +472,10 @@ const WEB_I18N = {
   },
   ja: {
     set_sd: "SDカードフォルダを設定",
+    lbl_mode: "パック方式:",
+    mode_by_type: "クラシック (by_type)",
+    mode_gradient: "音響グラデーション 1×8 (gradient)",
+    lbl_axes: "グラデーション軸:",
     tab_drums: "Subtracks ドラム (.eldrum)",
     tab_wt: "Wavefinder 波表",
     tab_multi: "Multi Player (.elmulti)",
@@ -553,7 +580,11 @@ function renderKit(kit) {
   tb.innerHTML = "";
   kit.slots.forEach((s) => {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td>${s.slot}</td><td>${s.pitch}</td><td>${s.filename}</td><td>${s.duration_sec}s</td><td></td>`;
+    const extra = [];
+    if (s.effective_decay_sec !== null && s.effective_decay_sec !== undefined) extra.push(`dec ${s.effective_decay_sec}s`);
+    if (s.brightness_hz !== null && s.brightness_hz !== undefined) extra.push(`${Math.round(s.brightness_hz)}Hz`);
+    const info = extra.length ? `${s.duration_sec}s (${extra.join(" · ")})` : `${s.duration_sec}s`;
+    tr.innerHTML = `<td>${s.slot}</td><td>${s.pitch}</td><td>${s.filename}</td><td>${info}</td><td></td>`;
     const btn = document.createElement("button");
     btn.textContent = "▶";
     btn.onclick = () => playWav(s.abs_path, `Slot ${s.slot}: ${s.filename}`);
@@ -668,13 +699,23 @@ document.getElementById("btn-refresh-status").onclick = refreshStatus;
 document.getElementById("btn-audio-stop").onclick = () => { stopAudio(); setStatus("■ Stopped"); };
 
 // Drums
+function drumParams() {
+  const mode = document.getElementById("drum-mode").value;
+  const axes = document.getElementById("drum-axes").value;
+  return mode === "gradient" ? { mode, axes } : { mode };
+}
+document.getElementById("drum-mode").onchange = () => {
+  const isGrad = document.getElementById("drum-mode").value === "gradient";
+  document.getElementById("lbl-drum-axes").style.display = isGrad ? "" : "none";
+  document.getElementById("drum-axes").style.display = isGrad ? "" : "none";
+};
 document.getElementById("btn-drum-preview").onclick = async () => {
   try {
-    const d = await apiPost("/api/drums/preview", {});
+    const d = await apiPost("/api/drums/preview", drumParams());
     state.kits = d.kits || [];
     document.getElementById("drum-metrics").innerHTML = `
       <div class="metric"><div class="k">Scanned WAVs</div><div class="v">${d.total_scanned}</div></div>
-      <div class="metric"><div class="k">Drum Kits</div><div class="v">${d.kits_count}</div></div>
+      <div class="metric"><div class="k">Drum Kits (${d.mode})</div><div class="v">${d.kits_count}</div></div>
       <div class="metric"><div class="k">Loops Isolated</div><div class="v">${d.loops_isolated}</div></div>
       <div class="metric"><div class="k">Duplicates</div><div class="v">${d.duplicates_removed}</div></div>
     `;
@@ -692,19 +733,19 @@ document.getElementById("btn-drum-preview").onclick = async () => {
       list.appendChild(div);
     });
     if (state.kits.length) renderKit(state.kits[0]);
-    document.getElementById("drum-out").textContent = JSON.stringify({ kits_count: d.kits_count, genres: d.genres }, null, 2);
+    document.getElementById("drum-out").textContent = JSON.stringify({ mode: d.mode, axes: d.axes, output_dir: d.output_dir, kits_count: d.kits_count, genres: d.genres }, null, 2);
   } catch (e) { document.getElementById("drum-out").textContent = e.message; }
 };
 document.getElementById("btn-drum-build").onclick = async () => {
   if (!confirm("Export .eldrum kits to your configured output folder?")) return;
   try {
-    const d = await apiPost("/api/drums/build", { dry_run: false, save_catalog: true });
+    const d = await apiPost("/api/drums/build", { ...drumParams(), dry_run: false, save_catalog: true });
     document.getElementById("drum-out").textContent = JSON.stringify(d, null, 2);
   } catch (e) { document.getElementById("drum-out").textContent = e.message; }
 };
 document.getElementById("btn-drum-validate").onclick = async () => {
   try {
-    const d = await apiPost("/api/drums/validate", {});
+    const d = await apiPost("/api/drums/validate", drumParams());
     document.getElementById("drum-out").textContent = JSON.stringify(d, null, 2);
   } catch (e) { document.getElementById("drum-out").textContent = e.message; }
 };

@@ -115,11 +115,19 @@ class WebWorkbenchState:
         return False
 
 
-def _run_drum_pipeline(cfg: AppConfig, mode: str | None = None):
+def _run_drum_pipeline(cfg: AppConfig, mode: str | None = None, axes: str | list[str] | None = None):
     if mode in {"by_type", "gradient"}:
         cfg.packing.mode = mode
         if mode == "gradient":
             cfg.paths.output_dir = cfg.paths.resolved_gradient_output_dir()
+    if axes:
+        raw_list = axes if isinstance(axes, list) else str(axes).split(",")
+        parsed_axes = tuple(str(a).strip().lower() for a in raw_list if str(a).strip())
+        for ax in parsed_axes:
+            if ax not in {"decay", "bright"}:
+                raise ValueError(f"Invalid gradient axis: {ax!r} (expected 'decay' or 'bright')")
+        if parsed_axes:
+            cfg.packing.gradient_axes = parsed_axes
     is_gradient = cfg.packing.mode == "gradient"
     scanner = SampleScanner(cfg.scan)
     entries = scanner.scan(
@@ -355,8 +363,9 @@ def _make_handler(state: WebWorkbenchState):
 
             if route == "/api/drums/preview":
                 cfg = state.load_cfg()
-                mode = body.get("mode")
-                entries, classifier, report = _run_drum_pipeline(cfg, mode=mode)
+                entries, classifier, report = _run_drum_pipeline(
+                    cfg, mode=body.get("mode"), axes=body.get("axes")
+                )
                 exporter = TonverkExporter(cfg.tonverk)
                 kits_json = []
                 for kit in report.kits:
@@ -378,12 +387,25 @@ def _make_handler(state: WebWorkbenchState):
                                     "filename": slot.sample.filename,
                                     "abs_path": str(slot.sample.abs_path),
                                     "duration_sec": round(slot.sample.duration_sec or 0.0, 3),
+                                    "effective_decay_sec": (
+                                        round(slot.sample.effective_decay_sec, 3)
+                                        if slot.sample.effective_decay_sec is not None
+                                        else None
+                                    ),
+                                    "brightness_hz": (
+                                        round(slot.sample.brightness_hz, 1)
+                                        if slot.sample.brightness_hz is not None
+                                        else None
+                                    ),
                                 }
                                 for idx, slot in enumerate(kit.slots)
                             ],
                         }
                     )
                 return {
+                    "mode": cfg.packing.mode,
+                    "axes": list(cfg.packing.gradient_axes),
+                    "output_dir": str(cfg.paths.output_dir),
                     "total_scanned": len(entries),
                     "kits_count": len(report.kits),
                     "loops_isolated": len(report.loop_samples),
@@ -397,7 +419,9 @@ def _make_handler(state: WebWorkbenchState):
                 dry_run = bool(body.get("dry_run", True))
                 save_cat = bool(body.get("save_catalog", False))
                 cfg = state.load_cfg()
-                entries, _classifier, report = _run_drum_pipeline(cfg, mode=body.get("mode"))
+                entries, _classifier, report = _run_drum_pipeline(
+                    cfg, mode=body.get("mode"), axes=body.get("axes")
+                )
                 if not dry_run:
                     ok, msg = check_directory_writable(cfg.paths.output_dir, lang=lang)
                     if not ok:
@@ -412,6 +436,8 @@ def _make_handler(state: WebWorkbenchState):
                 if save_cat and not dry_run:
                     save_catalog(entries, cfg.paths.catalog_file, cfg.paths.source_root)
                 return {
+                    "mode": cfg.packing.mode,
+                    "axes": list(cfg.packing.gradient_axes),
                     "dry_run": dry_run,
                     "kits_total": len(report.kits),
                     "written": sum(1 for r in results if r.written),
@@ -421,8 +447,13 @@ def _make_handler(state: WebWorkbenchState):
 
             if route == "/api/drums/validate":
                 cfg = state.load_cfg()
-                rep = validate_eldrum_directory(cfg.paths.output_dir)
-                return validate_to_dict(str(cfg.paths.output_dir), rep)
+                target_dir = (
+                    cfg.paths.resolved_gradient_output_dir()
+                    if body.get("mode") == "gradient"
+                    else cfg.paths.output_dir
+                )
+                rep = validate_eldrum_directory(target_dir)
+                return validate_to_dict(str(target_dir), rep)
 
             if route == "/api/wavetables/audit":
                 cfg = state.load_cfg()

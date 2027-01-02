@@ -160,6 +160,37 @@ class TestPhase2LocalWebWorkbench(unittest.TestCase):
                 self.assertEqual(code, 200)
                 self.assertTrue(val["is_healthy"])
 
+                # 7b. GradientKitPacker mode & axes via Web API
+                code, g_prev = _http_json(
+                    f"{base_url}api/drums/preview",
+                    method="POST",
+                    body={"mode": "gradient", "axes": "decay,bright"},
+                    token=state.csrf_token,
+                )
+                self.assertEqual(code, 200)
+                self.assertEqual(g_prev["mode"], "gradient")
+                self.assertEqual(g_prev["axes"], ["decay", "bright"])
+                self.assertGreaterEqual(g_prev["kits_count"], 1)
+
+                code, g_bld = _http_json(
+                    f"{base_url}api/drums/build",
+                    method="POST",
+                    body={"mode": "gradient", "axes": "decay", "dry_run": False},
+                    token=state.csrf_token,
+                )
+                self.assertEqual(code, 200)
+                self.assertEqual(g_bld["mode"], "gradient")
+                self.assertGreaterEqual(g_bld["written"], 1)
+
+                code, g_val = _http_json(
+                    f"{base_url}api/drums/validate",
+                    method="POST",
+                    body={"mode": "gradient"},
+                    token=state.csrf_token,
+                )
+                self.assertEqual(code, 200)
+                self.assertTrue(g_val["is_healthy"])
+
                 # 8. Wavefinder audit/dry-run, Multi Player audit/dry-run, Grainer/Singles dry-run & Clean-SD
                 code, wt = _http_json(
                     f"{base_url}api/wavetables/audit", method="POST", body={}, token=state.csrf_token

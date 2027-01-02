@@ -3,6 +3,11 @@
 All notable changes to **Tonverk Sample Manager** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.2] - 2027-01-02
+
+### Added
+- **Web Workbench `GradientKitPacker` UI & API**: Added Packing Mode (`Classic by_type` vs `Acoustic Gradient 1x8`) and Gradient Axes (`decay,bright` / `decay` / `bright`) selectors to the Local Web Workbench (with EN / 繁體中文 / 日本語 labels, per-slot decay & brightness Hz display, and gradient-mode `.eldrum` build/validate support).
+
 ## [0.4.1] - 2027-01-02
 
 ### Fixed & Added
