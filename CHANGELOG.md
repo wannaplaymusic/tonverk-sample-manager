@@ -3,6 +3,15 @@
 All notable changes to **Tonverk Sample Manager** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2027-01-02
+
+### Added
+- **Zero-Dependency Local Web Workbench (`python3 run.py web` / `web_app.py`)**: 100% offline loopback (`127.0.0.1`) web workbench covering all 5 Tonverk machines (Subtracks `.eldrum`, Wavefinder Wavetables, Multi Player `.elmulti`, Grainer, Single Player / Stretcher, Full-SD Ghost Cleaner & Safe Eject) with native browser **16/24/32-bit float Web Audio audition**, per-session CSRF token protection, and strict WAV path-traversal guardrails.
+- **Standalone Cross-Platform Releases with Bundled FFmpeg**: Added `packaging/build_release.py`, `ffmpeg_bin.py`, and `.github/workflows/release.yml` to automatically build & publish macOS, Windows (`--onedir`), and Linux standalone archives with FFmpeg bundled directly inside.
+- **Unified Trilingual Localization (`en` / `zh-TW` / `ja`)**: Consolidated all UI and safety messages into `src/tonverk_manager/locales/{en,zh-TW,ja}.json` with CI key-parity tests, `--lang ja` CLI support, and complete Japanese manual (`docs/USER_MANUAL.ja.md`).
+- **Zero-Config Beginner Onboarding**: Automatic SD card detection & safe fallback onboarding dialog/card (choose SD card folder or launch 1-click Demo Sandbox) without manually editing `config.toml`.
+- **3-OS Safe Eject & Pre-Write Safety Guardrails**: Extended `eject_volume()` to macOS (`diskutil`), Windows (PowerShell `Shell.Application`), and Linux (`findmnt` + `udisksctl`), plus `safety.py` disk-space checks, read-only SD lock probes, and trilingual friendly OS error messages.
+
 ## [0.3.0] - 2026-12-28
 
 ### Security & Data Safety
